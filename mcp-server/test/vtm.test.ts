@@ -202,3 +202,19 @@ test("library: loads a pack, updates in place, confirms bulk overwrites, rejects
   write([{ ...power(1), colour: "red" }]);
   expect((await call("vtm_load_library", { paths })).error).toContain("BAD_LIBRARY_FILE");
 });
+
+test("library: loads ready-made characters", async () => {
+  const wolf = { sheet: "npc", name: "Wolf", kind: "mortal", pools: { physical: 6 }, health: 6 };
+  const write = (file: object) => writeFileSync(join(vault, "npcs.json"), JSON.stringify({ pack: { name: "vtm-foes", label: "Foes" }, ...file }));
+  const load = () => call("vtm_load_library", { paths: ["npcs.json"] });
+  const size = docs.size;
+  write({ actors: [wolf] });
+  expect((await load()).loaded[0]).toMatchObject({ pack: "world.vtm-foes", created: 1, updated: 0 });
+  expect([...docs.values()].at(-1)).toMatchObject({ documentType: "Actor", data: { name: "Wolf", type: "spc" } });
+  write({ actors: [{ ...wolf, health: 7 }] });
+  expect((await load()).loaded[0]).toMatchObject({ created: 0, updated: 1 });
+  expect(docs.size).toBe(size + 1);
+  expect([...docs.values()].at(-1).data.system.health.max).toBe(7);
+  write({ actors: [wolf], items: [{ type: "gear", name: "Bag" }] });
+  expect((await load()).error).toContain("not both");
+});
