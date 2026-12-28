@@ -1,0 +1,172 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { Bridge } from "../src/bridge.js";
+import { registerVtmTools } from "../src/tools/vtm.js";
+import { npcFromNote, parseNote, withUuid } from "../src/wod5e/note.js";
+import { TOKEN, fakeWorld, newHub, until } from "./helpers.js";
+
+const defs = (...labels: string[]) => Object.fromEntries(labels.map((label) => [label.toLowerCase().replace(/[^a-z]/g, ""), { label }]));
+const schema = {
+  attributes: defs("Strength", "Dexterity", "Stamina", "Charisma", "Manipulation", "Composure", "Intelligence", "Wits", "Resolve"),
+  skills: defs("Animal Ken", "Finance", "Awareness", "Occult", "Stealth", "Subterfuge", "Intimidation"),
+  disciplines: { ...defs("Auspex", "Potence", "Presence", "Obfuscate"), sorcery: { label: "Blood Sorcery" } },
+  features: defs("Merit", "Flaw", "Background", "Boon"),
+};
+const attributes = { Strength: 1, Dexterity: 2, Stamina: 2, Charisma: 3, Manipulation: 2, Composure: 3, Intelligence: 2, Wits: 4, Resolve: 2 };
+const npcNote = (stats: string, extra = "") => `---\ntype: npc\nclan: Brujah\nstatus: undead\nfoundry_uuid:\ntags: [npc]\n---\n\n# Description\n- Met [[Loc - Abbey|the Abbey]].\n\n# Secrets\n- Hidden thing.\n\n# Quick Stats\n${stats}\n${extra}\n# Notes\n-\n`;
+const stats = (text: string) => npcFromNote(schema, parseNote("NPC - X.md", npcNote(text)), () => undefined);
+
+test("quick stats: every phrasing used in the vault", () => {
+  expect(stats("- General pool (good at): Social 4 / Mental 4\n- Secondary pool: Physical 3\n- Exceptional dice pools: Finance 6, Subterfuge 5\n- Health 5, Willpower 6\n- Disciplines: Presence 2, Potence 1").npc)
+    .toMatchObject({ kind: "vampire", pools: { social: 4, mental: 4, physical: 3 }, exceptional: { finance: 6, subterfuge: 5 }, health: 5, willpower: 6, disciplines: { presence: 2, potence: 1 } });
+  expect(stats("- General pool (good at): Physical 3, Social 3, Mental 3\n- Secondary pool: Exceptional Finance 5 (futures, a crowd's fear), Awareness 5 (spirits)\n- Disciplines: none (Gifts as Disciplines, below)").npc)
+    .toMatchObject({ exceptional: { finance: 5, awareness: 5 }, disciplines: {} });
+  expect(stats("- Disciplines: none; ghoul (Potence 1 from [[NPC - H|H]]'s blood)").npc.disciplines).toEqual({ potence: 1 });
+  expect(stats("- Elder. Social 7, Mental 6.").npc.pools).toEqual({ social: 7, mental: 6 });
+});
+
+test("quick stats: gaps are reported, not filled", () => {
+  const { npc, gaps } = stats("- General pool (good at): Mental 6\n- Disciplines: Auspex, Dementation");
+  expect(npc.pools).toEqual({ mental: 6 });
+  expect(npc.disciplines).toEqual({ auspex: null });
+  expect(gaps.join("|")).toMatch(/Dementation.*no physical, social pool.*no dots stated for Auspex/);
+});
+
+test("writing the UUID changes only that line", () => {
+  const raw = "---\ntype: npc\nfoundry_uuid:\ntags: [a,  b]\n---\n\nBody foundry_uuid: x\n";
+  expect(withUuid(raw, "Actor.1")).toBe(raw.replace("foundry_uuid:\n", "foundry_uuid: Actor.1\n"));
+  expect(withUuid(withUuid(raw, "Actor.1"), "Actor.2")).toContain("\nfoundry_uuid: Actor.2\ntags");
+  expect(withUuid("---\ntype: event\n---\nB", "J.1")).toBe("---\ntype: event\nfoundry_uuid: J.1\n---\nB");
+});
+
+let dir: string;
+let vault: string;
+let docs: Map<string, any>;
+let client: Client;
+let teardown: () => Promise<void>;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "vtm-"));
+  vault = join(dir, "vault");
+  mkdirSync(vault);
+  docs = new Map();
+  const hub = await newHub();
+  const missing = () => Object.assign(new Error("No document"), { code: "NOT_FOUND" });
+  const world = fakeWorld(hub.port, "vtm", (cmd, args) => {
+    if (cmd === "world.schema") return { system: "wod5e", wod5e: schema };
+    if (cmd === "doc.search") return { results: [...docs].filter(([, d]) => d.documentType === args.type && d.name.includes(args.query)).map(([uuid, d]) => ({ uuid, name: d.name })) };
+    if (cmd === "doc.get") return { documents: args.uuids.map((uuid: string) => { if (!docs.has(uuid)) throw missing(); return docs.get(uuid); }) };
+    if (cmd === "doc.create") {
+      return { created: args.documents.map((data: any) => {
+        const id = `id${docs.size}`;
+        const uuid = args.parentUuid ? `${args.parentUuid}.${args.type}.${id}` : `${args.type}.${id}`;
+        const doc = { uuid, name: data.name, documentType: args.type, type: data.type ?? null, folder: args.folder ?? null, data: { pages: [], ...structuredClone(data), _id: id } };
+        docs.set(uuid, doc);
+        if (args.parentUuid) docs.get(args.parentUuid).data.pages.push(doc.data);
+        return { uuid, mismatches: [] };
+      }) };
+    }
+    if (cmd === "doc.update") {
+      return { results: args.updates.map(({ uuid, changes }: any) => {
+        const doc = docs.get(uuid);
+        if (changes["system.group"]) doc.data.system.group = changes["system.group"];
+        else Object.assign(doc.data, changes);
+        if (changes.name) doc.name = changes.name;
+        return { uuid, ok: true, mismatches: [] };
+      }) };
+    }
+    throw new Error(cmd);
+  });
+  await until(() => world.states.includes("connected"));
+  const bridge = new Bridge({ port: hub.port, token: TOKEN, world: "vtm", spawnHub: () => {} });
+  const server = new McpServer({ name: "t", version: "1" });
+  registerVtmTools(server, bridge, { vaultPath: vault, backupDir: join(dir, "backups") });
+  client = new Client({ name: "t", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), client.connect(b)]);
+  teardown = async () => { await client.close(); bridge.close(); world.client.stop(); await hub.close(); rmSync(dir, { recursive: true, force: true }); };
+});
+afterEach(() => teardown());
+
+async function call(name: string, args: object) {
+  const r: any = await client.callTool({ name, arguments: args as any });
+  return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text);
+}
+const only = () => [...docs.values()][0];
+
+test("PC: derived tracks, specialties, embedded powers", async () => {
+  await call("vtm_create_pc", {
+    name: "Ada", attributes, skills: { "Animal Ken": 2, Stealth: 3 }, specialties: { Stealth: ["Crowds"] }, disciplines: { "Blood Sorcery": 1 },
+    items: [{ type: "power", name: "P", discipline: "Auspex", level: 1, dicePool: "Resolve + Auspex", book: "Core", page: "249" }],
+  });
+  expect(only().data).toMatchObject({
+    type: "vampire",
+    system: { health: { max: 5, value: 5 }, willpower: { max: 5 }, skills: { animalken: { value: 2 }, stealth: { value: 3, bonuses: [{ source: "Crowds", value: 1, paths: ["skills.stealth"] }] } }, disciplines: { sorcery: { value: 1, visible: true } } },
+    items: [{ type: "power", system: { discipline: "auspex", dicepool: { pool0000: { path: "attributes.resolve" }, pool0001: { path: "disciplines.auspex" } }, source: { book: "Core", page: "249" } } }],
+  });
+});
+
+test("unknown names and missing attributes are refused before anything is written", async () => {
+  expect((await call("vtm_create_pc", { name: "A", attributes, skills: { Juggling: 1 } })).error).toContain('UNKNOWN_KEY: "Juggling"');
+  expect((await call("vtm_create_pc", { name: "A", attributes: { Strength: 1 } })).error).toContain("MISSING_ATTRIBUTES");
+  expect((await call("vtm_create_npc", { name: "A", kind: "vampire", disciplines: { Dementation: 2 } })).error).toContain("UNKNOWN_KEY");
+  expect(docs.size).toBe(0);
+});
+
+test("coterie links both ways and refuses a member who already has one", async () => {
+  await call("vtm_create_npc", { name: "M", kind: "mortal" });
+  const uuid = only().uuid;
+  await call("vtm_create_coterie", { name: "C", memberUuids: [uuid] });
+  const group = [...docs.values()].find((d) => d.type === "group");
+  expect(group.data.system.members).toEqual([uuid]);
+  expect(docs.get(uuid).data.system.group).toBe(group.data._id);
+  expect((await call("vtm_create_coterie", { name: "D", memberUuids: [uuid] })).error).toContain("ALREADY_GROUPED");
+});
+
+test("sync: links resolve between new notes, secrets stay private, re-running makes no duplicates", async () => {
+  writeFileSync(join(vault, "NPC - Dex.md"), npcNote("- General pool (good at): Physical 6\n- Disciplines: Potence"));
+  writeFileSync(join(vault, "Loc - Abbey.md"), "---\ntype: location\ndistrict: Soho\n---\n\n# Overview\n- Run by [[NPC - Dex|Dex]] and [[NPC - Nobody]].\n\n# Notes\n- Wrinkle.\n");
+  const paths = ["NPC - Dex.md", "Loc - Abbey.md"];
+  const first = await call("vtm_sync_note", { paths });
+  expect(first.synced.map((s: any) => s.action)).toEqual(["created", "created"]);
+  const actor = [...docs.values()].find((d) => d.documentType === "Actor");
+  const journal = [...docs.values()].find((d) => d.documentType === "JournalEntry");
+  expect(readFileSync(join(vault, "NPC - Dex.md"), "utf8")).toContain(`foundry_uuid: ${actor.uuid}\n`);
+  expect(actor.data.system.biography).toContain(`@UUID[${journal.uuid}]{the Abbey}`);
+  expect(actor.data.system.biography).not.toContain("Hidden");
+  expect(actor.data.system.privatenotes).toContain("Hidden thing");
+  const [open, gm] = journal.data.pages;
+  expect(open.text.content).toContain(`@UUID[${actor.uuid}]{Dex} and Nobody.`);
+  expect(open.text.content).not.toMatch(/Wrinkle|Soho/);
+  expect(gm).toMatchObject({ ownership: { default: 0 } });
+  expect(gm.text.content).toMatch(/Soho[\s\S]*Wrinkle/);
+
+  const size = docs.size;
+  const again = await call("vtm_sync_note", { paths });
+  expect(again.synced.map((s: any) => s.action)).toEqual(["updated", "updated"]);
+  expect(again.backup).toBeTruthy();
+  expect(docs.size).toBe(size);
+
+  // The UUID was lost from the note: the flag still finds the document.
+  writeFileSync(join(vault, "NPC - Dex.md"), npcNote("- Physical 6"));
+  expect((await call("vtm_sync_note", { paths: ["NPC - Dex.md"] })).synced[0]).toMatchObject({ action: "updated", uuid: actor.uuid });
+  expect(docs.size).toBe(size);
+});
+
+test("sync: stays inside the vault, leaves PCs alone, confirms bulk updates", async () => {
+  writeFileSync(join(dir, "outside.md"), "x");
+  writeFileSync(join(vault, "PC - Ada.md"), "---\ntype: pc\n---\n");
+  expect((await call("vtm_sync_note", { paths: ["../outside.md"] })).error).toContain("BAD_PATH");
+  expect((await call("vtm_sync_note", { paths: ["PC - Ada.md"] })).error).toContain("UNSUPPORTED_NOTE");
+  const paths = Array.from({ length: 11 }, (_, i) => `Event - ${i}x.md`);
+  for (const p of paths) writeFileSync(join(vault, p), "---\ntype: event\n---\n\nText\n");
+  expect((await call("vtm_sync_note", { paths })).synced).toHaveLength(11);
+  const preview = await call("vtm_sync_note", { paths });
+  expect(preview.confirmationRequired).toBe(true);
+  expect((await call("vtm_sync_note", { paths, confirmationToken: preview.confirmationToken })).synced).toHaveLength(11);
+});

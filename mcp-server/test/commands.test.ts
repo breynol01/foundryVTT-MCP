@@ -19,11 +19,11 @@ beforeEach(() => {
   }
   class Actor {
     static async createDocuments(list: any[]) {
-      return list.map((d) => {
+      return [...list].reverse().map((d) => {
         const { bogus: _dropped, ...system } = d.system ?? {};
-        const doc: any = { id: `a${++n}`, documentName: "Actor", name: d.name, type: d.type, folder: folders.find((f) => f.id === d.folder) ?? null, system };
+        const doc: any = { id: d._id, documentName: "Actor", name: d.name, type: d.type, folder: folders.find((f) => f.id === d.folder) ?? null, system };
         doc.uuid = `Actor.${doc.id}`;
-        doc.toObject = () => ({ name: doc.name, type: doc.type, folder: doc.folder?.id ?? null, system: doc.system });
+        doc.toObject = () => ({ _id: doc.id, name: doc.name, type: doc.type, folder: doc.folder?.id ?? null, system: doc.system });
         doc.update = async (c: any) => { if (c.name === "") throw new Error("name required"); Object.assign(doc, c); };
         doc.delete = async () => actors.delete(doc.uuid);
         actors.set(doc.uuid, doc);
@@ -32,7 +32,7 @@ beforeEach(() => {
     }
   }
   g.CONFIG = { Folder: { documentClass: Folder }, Actor: { documentClass: Actor } };
-  g.foundry = { utils: { expandObject: (o: any) => o } };
+  g.foundry = { utils: { expandObject: (o: any) => o, randomID: () => `a${++n}` } };
   g.fromUuid = async (u: string) => actors.get(u) ?? (u === "User.x" ? { documentName: "User" } : null);
   g.game = {
     user: { isGM: true },
@@ -50,6 +50,11 @@ test("creates in a nested folder, reuses it, and reports dropped fields", async 
   expect(folders.map((f) => f.name)).toEqual(["Kindred", "Court"]);
   const found = await commands["doc.search"]({ type: "Actor", query: "amb", folder: "Kindred" });
   expect(found.results.map((r: any) => r.name)).toEqual(["Ambrose"]);
+});
+
+test("a batch is reported in the order it was sent", async () => {
+  const { created } = await commands["doc.create"]({ type: "Actor", documents: ["A", "B", "C"].map((name) => ({ name, type: "spc" })) });
+  expect(created.map((c: any) => [c.name, c.mismatches])).toEqual([["A", []], ["B", []], ["C", []]]);
 });
 
 test("update and delete report each document separately", async () => {

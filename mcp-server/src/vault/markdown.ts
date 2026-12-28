@@ -97,7 +97,7 @@ marked.use({
           return `<div class="foundry-mcp-callout callout-${escapeHtml(type)}"><p class="callout-title">${escapeHtml(title)}</p>${bodyHtml}</div>`;
         }
       }
-      return `<blockquote>\n${text}</blockquote>\n`;
+      return `<blockquote>\n${marked.parse(text)}</blockquote>\n`;
     },
   },
 });
