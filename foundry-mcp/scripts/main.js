@@ -1,4 +1,5 @@
 import { BridgeClient } from "./bridge.js";
+import { onRenderActorSheet } from "./picker.js";
 
 const MODULE_ID = "foundry-mcp";
 const DEFAULT_URL = "ws://127.0.0.1:31416";
@@ -47,3 +48,7 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", restart);
+
+Hooks.on("renderActorSheetV2", (app, element) => {
+  if (game.system.id === "wod5e") onRenderActorSheet(app, element);
+});
