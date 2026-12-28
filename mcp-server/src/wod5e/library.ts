@@ -2,17 +2,21 @@ import { z } from "zod";
 import { BridgeError, type Bridge } from "../bridge.js";
 import { type Confirmations, saveBackup } from "../safety.js";
 import { BULK_UPDATE_LIMIT, type StoredDocument } from "../tools/documents.js";
-import { buildItem, itemSchema, type Wod5eSchema } from "./build.js";
+import { buildItem, buildNpc, buildPc, itemSchema, npcShape, pcShape, type Wod5eSchema } from "./build.js";
 import { readInside } from "./sync.js";
 
 const librarySchema = z.object({
   pack: z.object({ name: z.string().regex(/^[a-z0-9-]+$/), label: z.string().min(1), folder: z.string().optional() }).strict(),
-  items: z.array(itemSchema).min(1),
-}).strict();
-type Built = ReturnType<typeof buildItem>;
+  items: z.array(itemSchema).min(1).optional(),
+  actors: z.array(z.discriminatedUnion("sheet", [z.object({ sheet: z.literal("npc"), ...npcShape }).strict(), z.object({ sheet: z.literal("pc"), ...pcShape }).strict()])).min(1).optional(),
+}).strict().refine((f) => !f.items !== !f.actors, "Give items or actors, not both.");
+type Built = { name: string; type: string; system: Record<string, unknown>; flags?: unknown };
 type Write = { name?: string; uuid?: string; ok?: boolean; error?: string; mismatches?: string[] };
 
-/** Loads rules files from the vault into world compendiums. An item with the same type and name is updated in place. */
+/**
+ * Loads rules files from the vault into world compendiums. A file holds items or ready-made characters. One with the
+ * same type and name is updated in place; what a character carries is only set when it is first created.
+ */
 export async function loadLibrary(bridge: Bridge, schema: Wod5eSchema, vault: string, paths: string[], confirmations: Confirmations, token?: string, backupDir?: string) {
   const files = await Promise.all([...new Set(paths)].map(async (path) => {
     const { raw } = await readInside(vault, path, ".json");
@@ -22,22 +26,23 @@ export async function loadLibrary(bridge: Bridge, schema: Wod5eSchema, vault: st
     } catch (err) {
       throw new BridgeError("BAD_LIBRARY_FILE", `${path}: ${(err as Error).message}`);
     }
-    const items = parsed.items.map((item) => buildItem(schema, item));
+    const type = parsed.actors ? "Actor" : "Item";
+    const items = (parsed.items?.map((item) => buildItem(schema, item)) ?? parsed.actors!.map((a) => (a.sheet === "pc" ? buildPc(schema, a) : buildNpc(schema, a)))) as Built[];
     const names = items.map((i) => `${i.type} ${i.name}`);
     const twice = names.find((n, i) => names.indexOf(n) !== i);
     if (twice) throw new BridgeError("BAD_LIBRARY_FILE", `${path} lists "${twice}" twice.`);
-    return { path, pack: parsed.pack, items };
+    return { path, type, pack: parsed.pack, items };
   }));
 
   const { packs } = await bridge.request<{ packs: Array<{ id: string }> }>("world.info", {}, { write: true });
   const plan = [];
-  for (const { path, pack, items } of files) {
+  for (const { path, type, pack, items } of files) {
     const id = `world.${pack.name}`;
     const current = packs.some((p) => p.id === id)
-      ? (await bridge.request<{ results: Array<{ uuid: string; name: string; type: string }> }>("doc.search", { type: "Item", pack: id, limit: 5000 }, { write: true })).results
+      ? (await bridge.request<{ results: Array<{ uuid: string; name: string; type: string }> }>("doc.search", { type, pack: id, limit: 5000 }, { write: true })).results
       : [];
     const matches = items.map((item) => ({ item, uuid: current.find((c) => c.type === item.type && c.name === item.name)?.uuid }));
-    plan.push({ path, pack, id, fresh: matches.filter((m) => !m.uuid).map((m) => m.item), changed: matches.filter((m): m is { item: Built; uuid: string } => !!m.uuid) });
+    plan.push({ path, type, pack, id, fresh: matches.filter((m) => !m.uuid).map((m) => m.item), changed: matches.filter((m): m is { item: Built; uuid: string } => !!m.uuid) });
   }
 
   const targets = plan.flatMap((p) => p.changed.map((c) => c.uuid));
@@ -53,10 +58,10 @@ export async function loadLibrary(bridge: Bridge, schema: Wod5eSchema, vault: st
   const stored = new Map(before.map((d) => [d.uuid, d]));
 
   const loaded = [];
-  for (const { path, pack, id, fresh, changed } of plan) {
-    await bridge.request("pack.ensure", { name: pack.name, label: pack.label, type: "Item" }, { write: true });
+  for (const { path, type, pack, id, fresh, changed } of plan) {
+    await bridge.request("pack.ensure", { name: pack.name, label: pack.label, type }, { write: true });
     const writes: Write[] = [];
-    if (fresh.length) writes.push(...(await bridge.request<{ created: Write[] }>("doc.create", { type: "Item", documents: fresh, pack: id, folder: pack.folder }, { write: true, timeoutMs: 180_000 })).created);
+    if (fresh.length) writes.push(...(await bridge.request<{ created: Write[] }>("doc.create", { type, documents: fresh, pack: id, folder: pack.folder }, { write: true, timeoutMs: 180_000 })).created);
     if (changed.length) {
       const updates = changed.map(({ item, uuid }) => {
         const system = item.system as { dicepool?: Record<string, unknown> };

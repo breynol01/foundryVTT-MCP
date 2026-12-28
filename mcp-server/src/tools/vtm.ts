@@ -73,7 +73,7 @@ export function registerVtmTools(server: McpServer, bridge: Bridge, options: { v
 
   server.tool(
     "vtm_load_library",
-    "Load rules files (JSON) from the vault's '09_Rules/Foundry Data/' into world compendiums. Items that already exist with the same type and name are updated in place. Overwriting more than 10 items returns a confirmationToken first: show the user, and repeat the call with it only once they agree.",
+    "Load rules files (JSON) from the vault's '09_Rules/Foundry Data/' into world compendiums. A file holds items, or ready-made characters (actors). Those that already exist with the same type and name are updated in place. Overwriting more than 10 items returns a confirmationToken first: show the user, and repeat the call with it only once they agree.",
     { paths: z.array(z.string().min(1)).min(1).max(50).describe("Paths relative to the vault"), confirmationToken: z.string().optional() },
     ({ paths, confirmationToken }) =>
       guarded(async () => {
