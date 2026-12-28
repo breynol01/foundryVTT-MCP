@@ -1,5 +1,8 @@
 (() => {
   const MODULE_ID = "foundry-mcp";
+  // Namespaced since v13; the bare globals are gone or deprecated in v14.
+  const { FormApplication } = foundry.appv1.api;
+  const { mergeObject } = foundry.utils;
 
   function getSetting(key) {
     return game.settings.get(MODULE_ID, key);
@@ -83,7 +86,7 @@
     const existing = game.packs.get(`${pkg}.${name}`);
     if (existing) return existing;
 
-    return CompendiumCollection.createCompendium({
+    return foundry.documents.collections.CompendiumCollection.createCompendium({
       name,
       label,
       type,
@@ -175,7 +178,7 @@
       const file = new File([blob], safeName, { type: "image/png" });
       let result;
       try {
-        result = await FilePicker.upload("data", safeFolder, file);
+        result = await foundry.applications.apps.FilePicker.implementation.upload("data", safeFolder, file);
       } catch (err) {
         throw new Error(`Foundry MCP: failed to upload asset "${safeName}" to ${safeFolder}: ${err.message}`);
       }

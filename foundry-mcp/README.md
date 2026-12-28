@@ -2,7 +2,17 @@
 
 Minimal client-only Foundry VTT module that connects to the MCP proxy and imports JSON payloads into Foundry documents.
 
+## Live bridge
+Lets Claude read and edit the world while a GM has it open.
+
+1. On the computer running the MCP server, copy the pairing token: `pbcopy < ~/.config/foundry-mcp/token`
+2. In Foundry: *Configure Settings → Foundry MCP → Bridge pairing token*. Paste and save.
+3. Allow the browser's prompt to connect to apps on this device. Use a Chromium browser; Safari may block the connection.
+
+The settings are stored in this browser only. Only GMs connect, and only one GM tab per world is active at a time.
+
 ## Settings
+- **Live bridge / Bridge pairing token / Bridge address**: see above.
 - **Runner URL**: Base URL of the runner (e.g., `https://your-app.up.railway.app`).
 - **Runner Token**: Shared secret sent in `X-Foundry-Runner-Token`.
 

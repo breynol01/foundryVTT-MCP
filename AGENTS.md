@@ -9,7 +9,14 @@ This repo is a small Node.js proxy for Foundry VTT LLM workflows.
 - `runner/` – Railway-hosted CLI runner (Codex/Claude) for prompt execution.
 - `foundry-mcp/` – Foundry VTT module (client) with prompt panel and import dialog.
 - `obsidian-agent/` – Local Obsidian vault agent for Foundry payloads (Express, CJS).
-- `mcp-server/` – MCP server (stdio, TypeScript/ESM) exposing vault reading and Foundry payload generation tools via `@modelcontextprotocol/sdk`.
+- `mcp-server/` – MCP server (stdio, TypeScript/ESM): live Foundry access, vault reading and payload generation via `@modelcontextprotocol/sdk`.
+
+### Live bridge
+`mcp-server` sessions → hub (`mcp-server/src/hub.ts`, 127.0.0.1:31416, started on demand, one per machine) ← WebSocket ← `foundry-mcp` module in the GM's browser tab.
+- The module (`foundry-mcp/scripts/commands.js`) runs a fixed command list through Foundry's document API. Never add a script-execution command.
+- Each MCP registry entry pins one world with `FOUNDRY_WORLD`. Unpinned servers can only read.
+- State lives in `~/.config/foundry-mcp/`: `token` (pairing secret), `hub.log`.
+- This repo is public. Never commit text or data derived from rulebooks.
 
 If you add modules, keep feature groupings under `src/` (e.g., `src/routes/`, `src/services/`).
 
@@ -17,7 +24,8 @@ If you add modules, keep feature groupings under `src/` (e.g., `src/routes/`, `s
 - `npm install` – install dependencies (root proxy).
 - `npm start` – run the proxy (uses `node src/index.js`).
 - `cd mcp-server && npm install && npm run build` – build the MCP server (TypeScript → `dist/`).
-- `cd mcp-server && node dist/server.js` – run the MCP server (stdio transport, requires `VAULT_PATH` env var).
+- `cd mcp-server && node dist/server.js` – run the MCP server (stdio transport, requires `VAULT_PATH`; `FOUNDRY_WORLD` to allow writes; optional `FOUNDRY_HUB_PORT`, `FOUNDRY_ALLOWED_ORIGINS`).
+- `cd mcp-server && npm run build && npm test` – run the tests (Vitest; also cover the module's scripts).
 
 Node 18+ is required (see `package.json`). The root proxy and obsidian-agent are plain JavaScript (CJS). The MCP server is TypeScript (ESM) with its own `package.json` and build step.
 
@@ -29,10 +37,7 @@ Node 18+ is required (see `package.json`). The root proxy and obsidian-agent are
 If you introduce a formatter or linter (Prettier/ESLint), add configs at the repo root and treat them as source of truth.
 
 ## Testing Guidelines
-No tests are currently configured. When adding tests:
-- Create a `tests/` directory.
-- Use `*.test.js` naming.
-- Document the runner (e.g., `npm test`), and any required env vars.
+Tests live in `mcp-server/test/*.test.ts` and run with Vitest in CI. Build first: one test drives the compiled server.
 
 ## Commit & Pull Request Guidelines
 Git history uses concise, imperative messages (e.g., “Harden proxy with CORS…”). Keep commits scoped and readable.
