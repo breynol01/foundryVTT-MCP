@@ -1,11 +1,15 @@
 /**
- * WoD5e's "+" beside Clan and Predator Type only creates a blank item. This offers the ones already
+ * WoD5e's "+" buttons only create blank items. For clans, predator types, Resonances, merits, flaws,
+ * backgrounds, weapons and armor, this offers the ones already
  * in the world's compendiums and Items tab instead, and adds a button to change the current choice.
  */
 import { chooseFrom } from "./choose.js";
 import { onAddPower } from "./powers.js";
 
-const LABELS = { clan: "Clan", predatorType: "Predator Type" };
+const LABELS = { clan: "Clan", predatorType: "Predator Type", resonance: "Resonance" };
+/** Types a character can have many of: the "+" offers the list and adds to what is there. */
+const BROWSED = ["feature", "weapon", "armor"];
+const BROWSING_ACTORS = ["vampire", "ghoul", "mortal"];
 const wired = new WeakSet();
 
 /** Every item of this type the current user can see. Names found in several places say where they are from. */
@@ -28,6 +32,45 @@ export async function applyChoice(actor, type, uuid) {
   const previous = actor.items.filter((i) => i.type === type).map((i) => i.id);
   await actor.createEmbeddedDocuments("Item", [game.items.fromCompendium(source)]);
   if (previous.length) await actor.deleteEmbeddedDocuments("Item", previous);
+}
+
+/** Every item of this type, with rules text. Features are narrowed to one kind: merit, flaw or background. */
+async function browse(type, subtype) {
+  const found = game.items.filter((i) => i.type === type && i.visible);
+  const packs = [...game.packs].filter((p) => p.documentName === "Item" && p.visible && [...p.index].some((e) => e.type === type));
+  for (const documents of await Promise.all(packs.map((p) => p.getDocuments({ type })))) found.push(...documents);
+  return found
+    .filter((i) => type !== "feature" || i.system.featuretype === subtype)
+    .map((i) => {
+      const { points, weaponvalue, armorvalue, source, description } = i.system;
+      const rating = points ? "•".repeat(points) : type === "weapon" ? `Damage +${weaponvalue}` : type === "armor" ? `Armor ${armorvalue}` : "";
+      return { uuid: i.uuid, label: i.name, html: description, meta: [rating, i.folder?.name, source?.page && `${source.book} p. ${source.page}`].filter(Boolean).join(" · ") };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+async function addFromList(actor, type, subtype) {
+  const kind = subtype || type;
+  const choices = await browse(type, subtype);
+  const uuid = choices.length ? await chooseFrom({ title: `Add a ${kind}`, choices, classes: [actor.system.gamesystem ?? "vampire"], buttons: [{ action: "blank", label: "Make a blank one" }] }) : "blank";
+  if (!uuid) return;
+  if (uuid === "blank") {
+    await actor.createEmbeddedDocuments("Item", [{ name: `New ${kind}`, type, ...(type === "feature" ? { system: { featuretype: subtype } } : {}) }]);
+    return;
+  }
+  const source = await fromUuid(uuid);
+  if (!source) throw new Error(`Could not find ${uuid}`);
+  await actor.createEmbeddedDocuments("Item", [game.items.fromCompendium(source)]);
+}
+
+/** Starts the list and returns true, or false to leave the click to the system. */
+function onBrowse(actor, type, subtype) {
+  if (!BROWSED.includes(type) || !BROWSING_ACTORS.includes(actor.type) || (type === "feature" && !subtype) || !listChoices(type).length) return false;
+  addFromList(actor, type, subtype).catch((error) => {
+    console.error("[foundry-mcp]", error);
+    ui.notifications.error(`Could not add the ${subtype || type}: ${error.message}`);
+  });
+  return true;
 }
 
 async function choose(actor, type, choices) {
@@ -53,7 +96,8 @@ export function onRenderActorSheet(app, element) {
     element.addEventListener("click", (event) => {
       const target = event.target.closest?.('[data-action="createItem"]');
       const type = target?.dataset.type;
-      if (type === "power" && onAddPower(actor, target.dataset.subtype)) {
+      const { subtype } = target?.dataset ?? {};
+      if ((type === "power" && onAddPower(actor, subtype)) || onBrowse(actor, type, subtype)) {
         event.preventDefault();
         event.stopPropagation();
         return;
