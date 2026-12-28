@@ -112,3 +112,15 @@ test("the + offers the list, with a blank power as a way out", async () => {
   expect(actor.items).toMatchObject([{ name: "New obfuscate Power", system: { discipline: "obfuscate" } }]);
   expect(onAddPower(actor, undefined)).toBe(false);
 });
+
+test("selecting another Discipline clears the power shown; its own Discipline keeps it", () => {
+  const updates: object[] = [];
+  actor.items = [{ ...library[0], id: "cloak", update: (c: object) => updates.push(c) }];
+  actor._source.system.selectedDisciplinePower = "cloak";
+  const select = (system: object) => { const changes: any = { system }; onPreUpdateActor(actor, changes, {}); return changes.system; };
+  expect(select({ selectedDiscipline: "obfuscate" })).toEqual({ selectedDiscipline: "obfuscate" });
+  expect(select({ selectedDisciplinePower: "other" })).toEqual({ selectedDisciplinePower: "other" });
+  expect(updates).toEqual([]);
+  expect(select({ selectedDiscipline: "auspex" })).toEqual({ selectedDiscipline: "auspex", selectedDisciplinePower: "" });
+  expect(updates).toEqual([{ "system.selected": false }]);
+});
