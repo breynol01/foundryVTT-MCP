@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, test } from "vitest";
 // @ts-ignore plain JS module shipped to Foundry
-import { addTooltips, onRenderWindow, refreshTerms } from "../../foundry-mcp/scripts/tooltips.js";
+import { addTooltips, onRenderWindow, refreshTerms, tooltipStatus } from "../../foundry-mcp/scripts/tooltips.js";
 
 const g = globalThis as any;
 const page = (name: string, content: string, aliases: string[] = []) => ({ name, text: { content }, flags: { "foundry-mcp": { term: { aliases, book: "Core", page: "155" } } } });
@@ -32,6 +32,8 @@ test("a clickable label gets the tooltip itself and keeps its structure, so clic
   expect(label.dataset.tooltipHtml).toContain("Lifting");
   expect(label.dataset.tooltipHtml).toContain("Core p. 155");
   expect(label.hasAttribute("title")).toBe(false);
+  // Foundry 13 shows the aria-label instead of the HTML when an empty data-tooltip is present.
+  expect(label.hasAttribute("data-tooltip")).toBe(false);
 });
 
 test("every keyword in running text is explained, and the text itself is unchanged", () => {
@@ -49,6 +51,14 @@ test("leaves editors, inputs, partial words and unknown names alone", () => {
   const root = make(html);
   addTooltips(root);
   expect(root.innerHTML).toBe(html);
+});
+
+test("reports what is live", () => {
+  const root = make("<p>Fame</p>");
+  document.body.append(root);
+  addTooltips(root);
+  expect(tooltipStatus()).toEqual({ keywords: 6, onScreen: 1 });
+  root.remove();
 });
 
 test("only touches game windows", () => {

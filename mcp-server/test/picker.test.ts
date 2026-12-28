@@ -118,6 +118,7 @@ test("predator type rules open in place on click, stay open after a re-render, a
   draw();
   const names = () => element.querySelectorAll<HTMLElement>(".data-item");
   expect(names()[1].dataset.tooltipHtml).toContain("Repulsive");
+  expect(names()[1].hasAttribute("data-tooltip")).toBe(false);
   expect(panels()).toEqual([]);
   names()[0].click();
   names()[1].click();
