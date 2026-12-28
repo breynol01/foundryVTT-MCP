@@ -100,6 +100,8 @@ const el = (tag, props = {}, ...children) => {
 export function renderGroups(groups, { intro = [], fixed = [], picks = [] }) {
   const root = el("div", { className: "foundry-mcp-gains" });
   root.style.cssText = "max-height: 65vh; overflow-y: auto; text-align: left;";
+  // Ask for details only under the chosen option. If Foundry ever strips the style, every box simply shows.
+  root.append(el("style", { textContent: '.foundry-mcp-gains input[type="text"] { display: block; } .foundry-mcp-gains fieldset > div:not(:has(input[type="radio"]:checked)) input[type="text"] { display: none; }' }));
   for (const line of intro) root.append(el("p", { textContent: line }));
   groups.forEach((group, g) => {
     const box = el("fieldset", {}, el("legend", { textContent: group.options.length > 1 ? `${group.title}: choose one` : group.title }));
@@ -118,7 +120,7 @@ export function renderGroups(groups, { intro = [], fixed = [], picks = [] }) {
         const input = el("input", { type: "text", name: `note-${g}-${o}-${a}` });
         input.setAttribute("placeholder", ask);
         input.setAttribute("aria-label", ask);
-        input.style.cssText = "display: block; width: calc(100% - 1.5rem); margin: 0.2rem 0 0.2rem 1.5rem; box-sizing: border-box;";
+        input.style.cssText = "width: calc(100% - 1.5rem); margin: 0.2rem 0 0.2rem 1.5rem; box-sizing: border-box;";
         if (option === before) input.setAttribute("value", picks[g].notes?.[a] ?? "");
         row.append(input);
       });
