@@ -98,7 +98,7 @@ function showRules(app, item, pen) {
     const panel = document.createElement("div");
     panel.className = "foundry-mcp-rules resource resource-contents prosemirror-resource";
     panel.dataset.type = item.type;
-    panel.style.cssText = "height: auto; flex: none; text-align: left; padding: 0.5rem;";
+    panel.style.cssText = "display: block; height: auto; flex: none; text-align: left; padding: 0.5rem;";
     panel.innerHTML = html;
     panel.prepend(Object.assign(document.createElement("strong"), { textContent: item.name }));
     row.after(panel);
