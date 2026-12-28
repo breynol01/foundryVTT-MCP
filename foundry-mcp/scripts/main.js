@@ -2,6 +2,7 @@ import { BridgeClient } from "./bridge.js";
 import { onClanAdded, onClanRemoved } from "./clan-disciplines.js";
 import { onRenderActorSheet } from "./picker.js";
 import { onPreUpdateActor, onUpdateActor } from "./powers.js";
+import { addTooltips, onDefinitionChanged, onRenderWindow, refreshTerms } from "./tooltips.js";
 
 const MODULE_ID = "foundry-mcp";
 const DEFAULT_URL = "ws://127.0.0.1:31416";
@@ -53,6 +54,16 @@ Hooks.once("ready", restart);
 
 Hooks.on("renderActorSheetV2", (app, element) => {
   if (game.system.id === "wod5e") onRenderActorSheet(app, element);
+});
+
+Hooks.once("ready", () => {
+  if (game.system.id !== "wod5e") return;
+  refreshTerms().catch((error) => console.error("[foundry-mcp]", error));
+  Hooks.on("renderApplicationV2", onRenderWindow);
+  Hooks.on("renderChatMessageHTML", (_message, html) => addTooltips(html));
+  for (const type of ["Item", "JournalEntry", "JournalEntryPage"]) {
+    for (const change of ["create", "update", "delete"]) Hooks.on(`${change}${type}`, onDefinitionChanged);
+  }
 });
 
 Hooks.on("createItem", onClanAdded);

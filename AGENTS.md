@@ -88,4 +88,5 @@ To add work: open a GitHub issue in this repo and it will appear in the project 
 - `foundry-mcp/scripts/picker.js`: also lists merits, flaws, backgrounds, weapons and armor behind the sheet's + buttons.
 - `foundry-mcp/scripts/predator.js`: after a predator type is picked, one window offers what it gives (`flags.foundry-mcp.grants` on the type) and adds it. What was added is recorded in `flags.foundry-mcp.gained` on the character's copy, so changing the type or the choices takes it back first.
 - `foundry-mcp/scripts/choose.js`: the shared choice dialog.
+- `foundry-mcp/scripts/tooltips.js`: rules keywords show their meaning on hover in WoD5e windows, chat and journals. Definitions come from journals flagged `flags.foundry-mcp.glossary` (loaded with `vtm_load_glossary`) and from compendium items. Clickable labels are never re-wrapped, because WoD5e handlers may read the clicked element.
 - `foundry-mcp/scripts/library.js`: loads every visible item of a type.
