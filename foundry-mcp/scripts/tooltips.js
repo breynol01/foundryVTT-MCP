@@ -1,12 +1,13 @@
 /**
  * Rules keywords show what they mean on hover, wherever they appear: sheets, dialogs, chat and journals.
  * Definitions come from the world itself: journals flagged as a glossary, then every clan, predator type,
- * Resonance, feature and power in the compendiums and Items tab.
+ * Resonance, feature, power and piece of gear in the compendiums and Items tab.
+ * A term flagged labelOnly is also an ordinary word ("Turn", "Mask"): it is explained as a label, never inside a sentence.
  */
-import { allItems } from "./library.js";
+import { allItems, readable } from "./library.js";
 
 const FLAG = "foundry-mcp";
-const ITEM_TYPES = ["clan", "predatorType", "resonance", "feature", "power"];
+const ITEM_TYPES = ["clan", "predatorType", "resonance", "feature", "power", "weapon", "armor", "gear"];
 /** Text the user edits, or that already explains itself. */
 const SKIP = "input, textarea, select, button, script, style, prose-mirror, code-mirror, [contenteditable='true'], .window-header, a.content-link, [data-tooltip], [data-tooltip-html], .foundry-mcp-term";
 /** The windows and messages worth annotating; everything else in Foundry is left alone. */
@@ -27,26 +28,31 @@ async function glossaryPages() {
     const index = await pack.getIndex({ fields: [`flags.${FLAG}.glossary`] });
     if ([...index].some((e) => e.flags?.[FLAG]?.glossary)) journals.push(...(await pack.getDocuments()).filter((j) => j.flags?.[FLAG]?.glossary));
   }
-  return journals.flatMap((j) => [...j.pages]);
+  return journals.flatMap((j) => [...j.pages]).filter((p) => p.testUserPermission?.(game.user, "OBSERVER") ?? true);
 }
 
 /** Collects every keyword once. The glossary wins over an item of the same name. */
 export async function loadTerms() {
   const terms = new Map();
-  const add = (name, html) => { if (name && !terms.has(name)) terms.set(name, html); };
+  const inText = [];
+  const add = (name, html, labelOnly) => {
+    if (!name || terms.has(name)) return;
+    terms.set(name, html);
+    if (!labelOnly) inText.push(name);
+  };
   for (const page of await glossaryPages()) {
-    const { aliases = [], book, page: number } = page.flags?.[FLAG]?.term ?? {};
-    const html = card(page.name, page.text?.content ?? "", book, number);
-    for (const name of [page.name, ...aliases]) add(name, html);
+    const { aliases = [], book, page: number, labelOnly } = page.flags?.[FLAG]?.term ?? {};
+    const html = card(page.name, readable(page.text?.content), book, number);
+    for (const name of [page.name, ...aliases]) add(name, html, labelOnly);
   }
   for (const type of ITEM_TYPES) {
-    for (const { name, system } of await allItems(type)) {
-      const html = [system.description, system.bane].filter(Boolean).join("");
-      if (html) add(name.trim(), card(name, html, system.source?.book, system.source?.page));
+    for (const { name, system, flags } of await allItems(type)) {
+      const html = readable([system.description, system.bane].filter(Boolean).join(""));
+      if (html) add(name.trim(), card(name, html, system.source?.book, system.source?.page), flags?.[FLAG]?.labelOnly);
     }
   }
   // Longest first, so "Blood Potency" is never read as something shorter.
-  const names = [...terms.keys()].sort((a, b) => b.length - a.length).map(escapeRegex);
+  const names = inText.sort((a, b) => b.length - a.length).map(escapeRegex);
   const pattern = names.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.join("|")})(?![\\p{L}\\p{N}])`, "gu") : null;
   return { terms, pattern };
 }
@@ -69,17 +75,25 @@ const explain = (element, html) => {
 };
 
 function annotate(root, { terms, pattern }) {
-  if (!pattern) return;
+  if (!terms.size) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
     const parent = node.parentElement;
     if (!node.data.trim() || !parent || parent.closest(SKIP)) continue;
-    const found = [...node.data.matchAll(pattern)];
+    const text = node.data.trim();
+    const label = text.replace(/:$/, "");
+    const onlyText = ![...parent.childNodes].some((n) => n !== node && n.nodeType === 3 && n.data.trim());
+    const isLabel = terms.has(label) && onlyText;
+    if (isLabel && parent.textContent.trim() === text) {
+      explain(parent, terms.get(label));
+      continue;
+    }
+    const found = isLabel ? [{ 0: label, index: node.data.indexOf(label) }] : pattern ? [...node.data.matchAll(pattern)] : [];
     if (!found.length) continue;
     // Clickable labels keep their exact structure: some handlers read the element that was clicked.
-    if (parent.closest("[data-action], a, .rollable") || found[0][0] === node.data.trim()) {
+    if (parent.closest("[data-action], a, .rollable")) {
       explain(parent, terms.get(found[0][0]));
       continue;
     }

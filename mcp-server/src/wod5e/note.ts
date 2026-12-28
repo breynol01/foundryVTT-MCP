@@ -1,41 +1,89 @@
 import { basename } from "node:path";
-import matter from "gray-matter";
+import { readFrontmatter } from "../vault/readFrontmatter.js";
 import { renderMarkdown } from "../vault/markdown.js";
 import { findKey, type NpcInput, type Wod5eSchema } from "./build.js";
 
-export interface Section { heading: string; body: string }
+/** `under` is the top-level heading the section sits below. */
+export interface Section { heading: string; body: string; under: string; private: boolean }
 export interface Note { path: string; name: string; type: string; data: Record<string, unknown>; uuid: string | null; sections: Section[] }
 
 /** Sections players must not see. They go on the Storyteller-only page or in private notes. */
-const GM_SECTION = /^(secrets?|notes|the twist|the complication|fallout|storyteller.*|gm.*)$/i;
+const GM_SECTION = /^(notes|(the )?(twist|complication)|fallout)$|\bsecrets?\b|^(storyteller|gm)\b|\b(st|gm|dm|storyteller)([- ]only|[- ]notes?|'s eyes)\b|\bprivate\b/i;
 /** Machine-read by the scene engine; not useful on a sheet. */
 const SKIP_SECTION = /^engine cast$/i;
 const HIDDEN_PROPERTIES = new Set(["aliases", "tags", "foundry_uuid", "type", "image", "images"]);
 
-export function parseNote(path: string, raw: string): Note {
-  const { data, content } = matter(raw, {});
-  const sections: Section[] = [{ heading: "", body: "" }];
-  let fenced = false;
-  for (const line of content.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    const heading = !fenced && line.match(/^# (.+)$/);
-    if (heading) sections.push({ heading: heading[1].trim(), body: "" });
-    else sections[sections.length - 1].body += `${line}\n`;
+const plainHeading = (text: string) => text.replace(/\s+#+\s*$/, "").replace(/[*_`~=[\]]/g, "").replace(/[\s:.]+$/, "").trim();
+const isSecret = (text: string) => GM_SECTION.test(plainHeading(text));
+
+/** Obsidian comments are never shown; line ends and underlined headings are put in one form. */
+function normalize(content: string): string[] {
+  const lines = content.replace(/\r\n?/g, "\n").replace(/%%[\s\S]*?(%%|$)|<!--[\s\S]*?(-->|$)/g, "").split("\n");
+  return lines.flatMap((line, i) => {
+    const underline = lines[i + 1]?.match(/^ {0,3}(=+|-+)\s*$/);
+    const isText = (l = "") => l.trim() !== "" && !/^\s*([#>|]|[-*+] |\d+[.)] |(`{3}|~{3}))/.test(l) && !/^ {0,3}(=+|-+)\s*$/.test(l);
+    if (underline && isText(line) && !isText(lines[i - 1])) return [`${underline[1][0] === "=" ? "#" : "##"} ${line.trim()}`];
+    if (/^ {0,3}(=+|-+)\s*$/.test(line) && isText(lines[i - 1]) && !isText(lines[i - 2])) return [];
+    return [line];
+  });
+}
+
+/**
+ * Splits a note at its top-level headings. A secret heading of any level, or a quote or callout that holds one,
+ * becomes a private section of its own. When in doubt, text is kept private.
+ */
+function splitSections(content: string): Section[] {
+  const sections: Section[] = [{ heading: "", body: "", under: "", private: false }];
+  let fence: string | null = null;
+  let secretLevel = 0;
+  const lines = normalize(content);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const current = sections[sections.length - 1];
+    const mark = line.match(/^\s*(`{3,}(?=[^`]*$)|~{3,})(.*)$/);
+    if (mark && !fence) fence = mark[1];
+    else if (mark && fence && mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2].trim()) fence = null;
+
+    const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
+    const level = heading ? heading[1].length : 0;
+    const text = heading ? heading[2].trim() : "";
+    // A secret heading counts even inside a code block, in case the block was never closed.
+    if (heading && isSecret(text) && !(current.private && level > secretLevel)) {
+      sections.push({ heading: plainHeading(text), body: "", under: level === 1 ? plainHeading(text) : current.under, private: true });
+      secretLevel = level;
+    } else if (heading && !fence && level === 1) {
+      sections.push({ heading: text.replace(/\s+#+$/, ""), body: "", under: plainHeading(text), private: false });
+    } else if (heading && !fence && current.private && level <= secretLevel) {
+      sections.push({ heading: "", body: `${line}\n`, under: current.under, private: false });
+    } else if (!current.private && /^\s*>/.test(line)) {
+      let end = i;
+      while (end + 1 < lines.length && lines[end + 1].trim()) end++;
+      const block = lines.slice(i, end + 1);
+      const secret = block.some((l) => { const m = l.match(/^[\s>]*(?:\[!([^\]]*)\][+-]?(.*)|#{1,6}[ \t]+(.+))$/); return m && [m[1], m[2], m[3]].some((t) => t && isSecret(t)); });
+      if (secret) sections.push({ heading: "", body: `${block.join("\n")}\n`, under: current.under, private: true }, { heading: "", body: "", under: current.under, private: false });
+      else current.body += `${block.join("\n")}\n`;
+      i = end;
+    } else current.body += `${line}\n`;
   }
+  return sections;
+}
+
+export function parseNote(path: string, raw: string): Note {
+  const { data, content } = readFrontmatter(raw);
   return {
     path,
     name: basename(path, ".md").replace(/^(NPC|PC|Loc|Faction|Plot|Event|Scene) - /, ""),
     type: String(data.type ?? "note").toLowerCase(),
     data,
     uuid: typeof data.foundry_uuid === "string" && data.foundry_uuid.trim() ? data.foundry_uuid.trim() : null,
-    sections: sections.filter((s) => s.body.replace(/^\s*-?\s*$/gm, "") && !SKIP_SECTION.test(s.heading)),
+    sections: splitSections(content).filter((s) => s.body.replace(/^\s*-?\s*$/gm, "") && !SKIP_SECTION.test(s.heading)),
   };
 }
 
 /** Sets foundry_uuid and leaves every other byte of the note alone. */
 export function withUuid(raw: string, uuid: string): string {
-  const front = raw.match(/^---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/);
-  if (!front) return `---\nfoundry_uuid: ${uuid}\n---\n\n${raw}`;
+  const front = raw.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/);
+  if (!front) return `---\nfoundry_uuid: ${uuid}\n---\n\n${raw.replace(/^\uFEFF/, "")}`;
   const updated = /^foundry_uuid:.*$/m.test(front[0])
     ? front[0].replace(/^foundry_uuid:[^\r\n]*/m, `foundry_uuid: ${uuid}`)
     : front[0].replace(/---$/, `foundry_uuid: ${uuid}\n---`);
@@ -65,13 +113,13 @@ function propertySection(note: Note): Section[] {
     const shown = Array.isArray(value) ? value.join(", ") : value instanceof Date ? value.toISOString().slice(0, 10) : String(value);
     return shown ? [`- **${key.replace(/_/g, " ")}:** ${shown}`] : [];
   });
-  return lines.length ? [{ heading: "Details", body: lines.join("\n") }] : [];
+  return lines.length ? [{ heading: "Details", body: lines.join("\n"), under: "Details", private: true }] : [];
 }
 
 export function journalPages(note: Note, resolve: LinkResolver): { open: string; gm: string } {
   return {
-    open: renderSections(note.sections.filter((s) => !GM_SECTION.test(s.heading)), resolve),
-    gm: renderSections([...propertySection(note), ...note.sections.filter((s) => GM_SECTION.test(s.heading))], resolve),
+    open: renderSections(note.sections.filter((s) => !s.private), resolve),
+    gm: renderSections([...propertySection(note), ...note.sections.filter((s) => s.private)], resolve),
   };
 }
 
@@ -119,7 +167,7 @@ export function npcFromNote(schema: Wod5eSchema, note: Note, resolve: LinkResolv
   const identity = `${note.data.clan ?? ""} ${note.data.status ?? ""}`;
   const line = String(note.data.line ?? "");
   const kind = /ghoul/i.test(identity) ? "ghoul" : /undead|torpor/i.test(identity) ? "vampire" : /garou|werewolf/i.test(line) ? "werewolf" : /hunter/i.test(line) ? "hunter" : "mortal";
-  const isPublic = (s: Section) => /^(description)?$/i.test(s.heading);
+  const isPublic = (s: Section) => !s.private && /^(description)?$/i.test(s.under);
   return {
     npc: {
       name: note.name, kind, pools, exceptional, disciplines, ...tracks, items: [],

@@ -31,13 +31,13 @@ const dots = z.number().int().min(0).max(10);
 const dotMap = z.record(z.string(), dots);
 const text = z.string();
 const common = {
-  name: z.string().min(1),
+  name: z.string().trim().min(1),
   folder: text.optional().describe("Folder path; created if missing"),
   biography: text.optional().describe("HTML"),
   privateNotes: text.optional().describe("HTML, Storyteller only"),
 };
 
-const itemBase = { name: z.string().min(1), description: text.default("").describe("HTML"), book: text.default(""), page: text.default("").describe("Printed page number") };
+const itemBase = { name: z.string().trim().min(1), description: text.default("").describe("HTML"), book: text.default(""), page: text.default("").describe("Printed page number"), labelOnly: z.boolean().default(false).describe("The name is also an ordinary word: explain it on hover as a label, not inside sentences") };
 const pool = text.optional().describe("Dice pool such as 'Resolve + Auspex'");
 const advantage = z.object({ item: text.describe("Name of the feature in the compendiums"), name: text.optional().describe("Name on the sheet, if different"), points: dots, ask: text.optional().describe("Prompt for a detail to add to the name") }).strict();
 const grants = z.object({
@@ -116,6 +116,7 @@ export function buildItem(schema: Wod5eSchema, item: ItemInput): { name: string;
       },
     };
   }
+  if (item.labelOnly) own = { ...own, labelOnly: true };
   return { name: item.name, type: item.type, system, ...(own ? { flags: { "foundry-mcp": own } } : {}) };
 }
 

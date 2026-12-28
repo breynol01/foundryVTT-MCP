@@ -4,7 +4,7 @@
  * in the world's compendiums and Items tab instead, and adds a button to change the current choice.
  */
 import { chooseFrom } from "./choose.js";
-import { allItems } from "./library.js";
+import { allItems, readable } from "./library.js";
 import { onAddPower } from "./powers.js";
 import { addTooltips } from "./tooltips.js";
 import { barred, choosePredatorGains, gainedFrom, grantsOf } from "./predator.js";
@@ -14,6 +14,18 @@ const LABELS = { clan: "Clan", predatorType: "Predator Type", resonance: "Resona
 const BROWSED = ["feature", "weapon", "armor"];
 const BROWSING_ACTORS = ["vampire", "ghoul", "mortal"];
 const wired = new WeakSet();
+const asking = new Set();
+/** One question at a time per sheet and type, so a double click cannot add something twice. */
+async function once(actor, kind, task) {
+  const id = `${actor.uuid}.${kind}`;
+  if (asking.has(id)) return;
+  asking.add(id);
+  try {
+    await task();
+  } finally {
+    asking.delete(id);
+  }
+}
 /** Which rules panels are open on each sheet, so they survive a re-render. */
 const openPanels = new WeakMap();
 
@@ -46,7 +58,7 @@ async function browse(type, subtype) {
     .map((i) => {
       const { points, weaponvalue, armorvalue, source, description } = i.system;
       const rating = points ? "•".repeat(points) : type === "weapon" ? `Damage +${weaponvalue}` : type === "armor" ? `Armor ${armorvalue}` : "";
-      return { uuid: i.uuid, label: i.name, html: description, meta: [rating, i.folder?.name, source?.page && `${source.book} p. ${source.page}`].filter(Boolean).join(" · ") };
+      return { uuid: i.uuid, label: i.name, html: readable(description), meta: [rating, i.folder?.name, source?.page && `${source.book} p. ${source.page}`].filter(Boolean).join(" · ") };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -68,14 +80,14 @@ async function addFromList(actor, type, subtype) {
 /** Starts the list and returns true, or false to leave the click to the system. */
 function onBrowse(actor, type, subtype) {
   if (!BROWSED.includes(type) || !BROWSING_ACTORS.includes(actor.type) || (type === "feature" && !subtype) || !listChoices(type).length) return false;
-  addFromList(actor, type, subtype).catch((error) => {
+  once(actor, subtype || type, () => addFromList(actor, type, subtype)).catch((error) => {
     console.error("[foundry-mcp]", error);
     ui.notifications.error(`Could not add the ${subtype || type}: ${error.message}`);
   });
   return true;
 }
 
-const rulesOf = (item) => [item?.system?.description, item?.system?.bane].filter(Boolean).join("");
+const rulesOf = (item) => readable([item?.system?.description, item?.system?.bane].filter(Boolean).join(""));
 
 /** The sheet prints only the name of these choices. Hovering shows the rules; on the Blood tab a click opens them in place. */
 function showRules(app, item, pen) {
@@ -102,7 +114,7 @@ function showRules(app, item, pen) {
     panel.prepend(Object.assign(document.createElement("strong"), { textContent: item.name }));
     if (item.type === "predatorType" && app.isEditable && app.document.type === "vampire" && !app.document.system.locked) {
       const review = Object.assign(document.createElement("button"), { type: "button", className: "foundry-mcp-gains-button", textContent: gainedFrom(item) ? "Change what you gained" : "Add these to your character" });
-      review.addEventListener("click", () => reviewGains(app.document, item).catch(failed("predatorType")));
+      review.addEventListener("click", () => once(app.document, "predatorType", () => reviewGains(app.document, item)).catch(failed("predatorType")));
       panel.append(review);
     }
     row.after(panel);
@@ -143,7 +155,7 @@ const failed = (type) => (error) => {
   console.error("[foundry-mcp]", error);
   ui.notifications.error(`Could not set the ${LABELS[type]}: ${error.message}`);
 };
-const open = (actor, type, choices) => choose(actor, type, choices).catch(failed(type));
+const open = (actor, type, choices) => once(actor, type, () => choose(actor, type, choices)).catch(failed(type));
 
 export function onRenderActorSheet(app, element) {
   const actor = app.document;

@@ -147,3 +147,18 @@ test("the change button sits clear of the system's pen and remove cross", () => 
   render();
   expect([...element.querySelectorAll<HTMLElement>(".foundry-mcp-change")].map((c) => c.style.right)).toEqual(["23px", "43px"]);
 });
+
+test("a double click asks once", async () => {
+  let answer!: (v: string | null) => void;
+  const wait = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve; }));
+  g.foundry.applications.api.DialogV2.wait = wait;
+  render();
+  await click('[data-type="clan"] i');
+  await click('[data-type="clan"] i');
+  expect(wait).toHaveBeenCalledTimes(1);
+  answer(null);
+  await new Promise((r) => setTimeout(r, 5));
+  await click('[data-type="clan"] i');
+  expect(wait).toHaveBeenCalledTimes(2);
+  answer(null);
+});

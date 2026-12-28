@@ -49,6 +49,8 @@ let vault: string;
 let docs: Map<string, any>;
 let packs: Array<{ id: string }>;
 let client: Client;
+/** A pack whose writes fail, as a locked one does. */
+let broken: string | undefined;
 let teardown: () => Promise<void>;
 
 beforeEach(async () => {
@@ -57,12 +59,13 @@ beforeEach(async () => {
   mkdirSync(vault);
   docs = new Map();
   packs = [];
+  broken = undefined;
   const hub = await newHub();
   const missing = () => Object.assign(new Error("No document"), { code: "NOT_FOUND" });
   const world = fakeWorld(hub.port, "vtm", (cmd, args) => {
     if (cmd === "world.schema") return { system: "wod5e", wod5e: schema };
     if (cmd === "world.info") return { packs };
-    if (cmd === "pack.ensure") { if (!packs.some((p) => p.id === `world.${args.name}`)) packs.push({ id: `world.${args.name}` }); return {}; }
+    if (cmd === "pack.ensure") { if (broken === `world.${args.name}`) throw new Error("pack is locked"); if (!packs.some((p) => p.id === `world.${args.name}`)) packs.push({ id: `world.${args.name}` }); return {}; }
     if (cmd === "doc.search" && args.pack) return { results: [...docs].filter(([, d]) => d.pack === args.pack).map(([uuid, d]) => ({ uuid, name: d.name, type: d.type })) };
     if (cmd === "doc.search") return { results: [...docs].filter(([, d]) => d.documentType === args.type && d.name.includes(args.query)).map(([uuid, d]) => ({ uuid, name: d.name })) };
     if (cmd === "doc.get") return { documents: args.uuids.map((uuid: string) => { if (!docs.has(uuid)) throw missing(); return docs.get(uuid); }) };
@@ -217,4 +220,56 @@ test("library: loads ready-made characters", async () => {
   expect([...docs.values()].at(-1).data.system.health.max).toBe(7);
   write({ actors: [wolf], items: [{ type: "gear", name: "Bag" }] });
   expect((await load()).error).toContain("not both");
+});
+
+test("sync: a copied note cannot overwrite the original's document", async () => {
+  writeFileSync(join(vault, "NPC - Dex.md"), npcNote("- Physical 6"));
+  const [{ uuid }] = (await call("vtm_sync_note", { paths: ["NPC - Dex.md"] })).synced;
+  const copy = readFileSync(join(vault, "NPC - Dex.md"), "utf8");
+  writeFileSync(join(vault, "NPC - Eve.md"), copy);
+  expect((await call("vtm_sync_note", { paths: ["NPC - Eve.md"] })).error).toMatch(/WRONG_DOCUMENT.*belongs to NPC - Dex.md/);
+  writeFileSync(join(vault, "Loc - Eve.md"), copy.replace("type: npc", "type: location"));
+  expect((await call("vtm_sync_note", { paths: ["Loc - Eve.md"] })).error).toContain("which is an Actor");
+  expect(docs.get(uuid).name).toBe("Dex");
+  // Renaming the note keeps its document.
+  rmSync(join(vault, "NPC - Dex.md"));
+  expect((await call("vtm_sync_note", { paths: ["NPC - Eve.md"] })).synced[0]).toMatchObject({ action: "updated", uuid });
+  expect(docs.get(uuid)).toMatchObject({ name: "Eve", data: { flags: { "foundry-mcp": { note: "NPC - Eve.md" } } } });
+});
+
+test("sync: a confirmation covers the text and the documents that were previewed", async () => {
+  const paths = Array.from({ length: 11 }, (_, i) => `Event - ${i}x.md`);
+  for (const p of paths) writeFileSync(join(vault, p), "---\ntype: event\n---\n\nText\n");
+  await call("vtm_sync_note", { paths });
+  const { confirmationToken } = await call("vtm_sync_note", { paths });
+  writeFileSync(join(vault, paths[0]), `${readFileSync(join(vault, paths[0]), "utf8")}More\n`);
+  expect((await call("vtm_sync_note", { paths, confirmationToken })).error).toContain("CONFIRMATION_MISMATCH");
+});
+
+test("two loads at once make one document, and one failing file does not hide the others", async () => {
+  writeFileSync(join(vault, "Loc - A.md"), "---\ntype: location\n---\n# O\nx\n");
+  await Promise.all([1, 2].map(() => call("vtm_sync_note", { paths: ["Loc - A.md"] })));
+  expect([...docs.values()].filter((d) => d.documentType === "JournalEntry")).toHaveLength(1);
+
+  const write = (file: string, pack: string, items: object[]) => writeFileSync(join(vault, file), JSON.stringify({ pack: { name: pack, label: pack }, items }));
+  const gear = (name: string) => ({ type: "gear", name });
+  write("a.json", "p", [gear("A ")]);
+  write("b.json", "p", [gear("A")]);
+  write("c.json", "q", [gear("C")]);
+  expect((await call("vtm_load_library", { paths: ["a.json", "b.json"] })).error).toContain("twice");
+  expect((await call("vtm_load_library", { paths: ["a.json", "./a.json", "c.json"] })).loaded).toHaveLength(2);
+  expect((await call("vtm_load_library", { paths: ["a.json"] })).loaded[0]).toMatchObject({ created: 0, updated: 1 });
+  broken = "world.p";
+  const { loaded } = await call("vtm_load_library", { paths: ["a.json", "c.json"] });
+  expect(loaded).toMatchObject([{ failed: expect.stringContaining("locked") }, { updated: 1 }]);
+});
+
+test("library: what a file no longer says is removed from the item", async () => {
+  const load = async (extra: object) => {
+    writeFileSync(join(vault, "a.json"), JSON.stringify({ pack: { name: "p", label: "P" }, items: [{ type: "power", name: "X", discipline: "Auspex", level: 1, ...extra }] }));
+    await call("vtm_load_library", { paths: ["a.json"] });
+    return only().data.flags["foundry-mcp"];
+  };
+  await load({ amalgam: { Obfuscate: 2 }, labelOnly: true });
+  expect(await load({ amalgam: { Potence: 1 } })).toEqual({ requires: { disciplines: { potence: 1, "-=obfuscate": null }, powers: [] }, "-=labelOnly": null });
 });

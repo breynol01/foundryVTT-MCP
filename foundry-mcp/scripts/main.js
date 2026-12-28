@@ -2,6 +2,7 @@ import { BridgeClient } from "./bridge.js";
 import { onClanAdded, onClanRemoved } from "./clan-disciplines.js";
 import { onRenderActorSheet } from "./picker.js";
 import { onPreUpdateActor, onUpdateActor } from "./powers.js";
+import { onPredatorCreating, onPredatorRemoved } from "./predator.js";
 import { addTooltips, onDefinitionChanged, onRenderWindow, refreshTerms } from "./tooltips.js";
 
 const MODULE_ID = "foundry-mcp";
@@ -68,5 +69,7 @@ Hooks.once("ready", () => {
 
 Hooks.on("createItem", onClanAdded);
 Hooks.on("deleteItem", onClanRemoved);
+Hooks.on("preCreateItem", onPredatorCreating);
+Hooks.on("deleteItem", onPredatorRemoved);
 Hooks.on("preUpdateActor", onPreUpdateActor);
 Hooks.on("updateActor", onUpdateActor);

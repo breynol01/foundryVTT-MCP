@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const HUB_VERSION = 1;
+export const HUB_VERSION = 2;
 export const DEFAULT_PORT = 31416;
 
 export function configDir(): string {

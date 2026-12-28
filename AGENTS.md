@@ -13,8 +13,8 @@ This repo is a small Node.js proxy for Foundry VTT LLM workflows.
 
 ### Live bridge
 `mcp-server` sessions → hub (`mcp-server/src/hub.ts`, 127.0.0.1:31416, started on demand, one per machine) ← WebSocket ← `foundry-mcp` module in the GM's browser tab.
-- The module (`foundry-mcp/scripts/commands.js`) runs a fixed command list through Foundry's document API. Never add a script-execution command.
-- Each MCP registry entry pins one world with `FOUNDRY_WORLD`. Unpinned servers can only read.
+- The module (`foundry-mcp/scripts/commands.js`) runs a fixed command list through Foundry's document API. Never add a script-execution command. Script macros and scene scripts are refused too.
+- Each MCP registry entry pins one world with `FOUNDRY_WORLD`. Unpinned servers can only read. A session also stays with the server address it first reached, so a local copy with the same world id cannot receive its writes. Raise `HUB_VERSION` in `config.ts` when hub behavior changes: newer sessions then replace a running older hub.
 - State lives in `~/.config/foundry-mcp/`: `token` (pairing secret), `hub.log`, `backups/<world>/` (copies saved before every update and delete).
 - Deletes, and updates to more than 10 documents, need a confirmation token from a preview call.
 - This repo is public. Never commit text or data derived from rulebooks.
@@ -77,8 +77,8 @@ To add work: open a GitHub issue in this repo and it will appear in the project 
 
 ## Vampire (WoD5e) tools
 - `vtm_create_pc/npc/item/coterie` build documents; names are checked against the live world's own lists.
-- `vtm_load_library` loads rules JSON from the vault's `09_Rules/Foundry Data/` into world compendiums, updating items or ready-made characters with the same type and name.
-- `vtm_sync_note` turns vault notes into actors and journals and writes `foundry_uuid` back. It reports missing stats and never invents them. Secrets and Notes sections go on a Storyteller-only page.
+- `vtm_load_library` loads rules JSON from the vault's `09_Rules/Foundry Data/` into world compendiums, updating items or ready-made characters with the same type and name. `"labelOnly": true` on an item or glossary term marks a name that is also an ordinary word: it is explained as a label, never inside a sentence.
+- `vtm_sync_note` turns vault notes into actors and journals and writes `foundry_uuid` back. It reports missing stats and never invents them. Headings of any level that say Secrets, Notes, Storyteller, GM or Private, and callouts titled that way, go on a Storyteller-only page; `%%comments%%` are dropped (`src/wod5e/note.ts`, tested in `test/private-text.test.ts`). A note whose `foundry_uuid` belongs to another note is refused.
 - This repo is public. Never commit text or data taken from a rulebook; it lives in the vault.
 - Live check: `FOUNDRY_WORLD=vtm node mcp-server/scripts/smoke-live.mjs` (creates and removes `ZZ Test` documents).
 
@@ -86,7 +86,7 @@ To add work: open a GitHub issue in this repo and it will appear in the project 
 - `foundry-mcp/scripts/clan-disciplines.js`: adding a clan to a vampire shows its Disciplines (from `flags.foundry-mcp.disciplines` on the clan item) at 0 dots; removing it hides the unused ones.
 - `foundry-mcp/scripts/powers.js`: raising a Discipline on an open sheet asks for one power per dot, by level, amalgam and prerequisite (`flags.foundry-mcp.requires` on the power). The sheet's + uses the same list. Edits made through the bridge pass `foundryMcpBridge` so they never open dialogs.
 - `foundry-mcp/scripts/picker.js`: also lists merits, flaws, backgrounds, weapons and armor behind the sheet's + buttons.
-- `foundry-mcp/scripts/predator.js`: after a predator type is picked, one window offers what it gives (`flags.foundry-mcp.grants` on the type) and adds it. What was added is recorded in `flags.foundry-mcp.gained` on the character's copy, so changing the type or the choices takes it back first.
+- `foundry-mcp/scripts/predator.js`: after a predator type is picked, one window offers what it gives (`flags.foundry-mcp.grants` on the type) and adds it. What was added is recorded in `flags.foundry-mcp.gained` on the character's copy, so changing the type or the choices, or removing the type, takes it back first. Advantages picked again are kept as they are.
 - `foundry-mcp/scripts/choose.js`: the shared choice dialog.
 - `foundry-mcp/scripts/tooltips.js`: rules keywords show their meaning on hover in WoD5e windows, chat and journals. Definitions come from journals flagged `flags.foundry-mcp.glossary` (loaded with `vtm_load_glossary`; a file with `"tooltips": false`, such as the rules reference, only makes a journal) and from compendium items. Clickable labels are never re-wrapped, because WoD5e handlers may read the clicked element.
-- `foundry-mcp/scripts/library.js`: loads every visible item of a type.
+- `foundry-mcp/scripts/library.js`: loads every visible item of a type, and `readable()` strips secret blocks from rules text for players. Pass any stored HTML through it before showing it.

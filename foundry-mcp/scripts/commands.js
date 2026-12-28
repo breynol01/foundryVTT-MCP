@@ -85,7 +85,22 @@ export function findMismatches(sent, stored, path = "", out = []) {
   return out;
 }
 
-export async function ensureFolder({ type, path, pack }) {
+/** Script macros run code for whoever clicks them, and AGENTS.md promises that this bridge never writes code. */
+function refuseScripts(type, data) {
+  const script = (type === "Macro" && data.type === "script")
+    || (type === "Scene" && (data.regions ?? []).some((r) => (r.behaviors ?? []).some((b) => b.type === "executeScript")));
+  if (script) throw new CommandError("SCRIPT_REFUSED", "Script macros and scene scripts cannot be written over MCP. Paste the script into Foundry yourself.");
+}
+
+let folderQueue = Promise.resolve();
+/** One at a time: two at once would both find the folder missing, and both create it. */
+export function ensureFolder(args) {
+  const run = folderQueue.then(() => findOrCreateFolder(args));
+  folderQueue = run.catch(() => {});
+  return run;
+}
+
+async function findOrCreateFolder({ type, path, pack }) {
   const collection = pack ? getPack(pack) : null;
   const folders = collection ? collection.folders : game.folders;
   let parent = null;
@@ -184,6 +199,7 @@ export const commands = {
 
   async "doc.create"({ type, documents: sent, folder, pack, parentUuid }) {
     // Foundry may return a batch in another order, so each document gets its id here and is matched by it.
+    for (const d of sent) refuseScripts(type, d);
     const documents = sent.map((d) => ({ ...d, _id: foundry.utils.randomID() }));
     let created;
     if (parentUuid) {
@@ -215,6 +231,9 @@ export const commands = {
     for (const { uuid, changes } of updates) {
       try {
         const doc = await resolve(uuid);
+        const wanted = foundry.utils.expandObject(changes);
+        if (doc.documentName === "Macro" && ("command" in wanted || "type" in wanted)) refuseScripts("Macro", { type: wanted.type ?? doc.type });
+        if (doc.documentName === "Scene") refuseScripts("Scene", wanted);
         await doc.update(changes, { foundryMcpBridge: true });
         const fresh = await resolve(uuid);
         results.push({ ...summary(fresh), ok: true, mismatches: findMismatches(foundry.utils.expandObject(changes), fresh.toObject()) });
@@ -231,7 +250,7 @@ export const commands = {
       try {
         const doc = await resolve(uuid);
         const info = summary(doc);
-        await doc.delete();
+        if (!(await doc.delete())) throw new CommandError("NOT_DELETED", "Foundry or another module stopped this delete.");
         results.push({ ...info, ok: true });
       } catch (error) {
         results.push({ uuid, ok: false, error: error.message });

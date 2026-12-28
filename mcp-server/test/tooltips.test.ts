@@ -53,6 +53,14 @@ test("leaves editors, inputs, partial words and unknown names alone", () => {
   expect(root.innerHTML).toBe(html);
 });
 
+test("an ordinary-word term is explained as a label, not inside a sentence; gear is explained too", async () => {
+  g.game.items.push({ ...item("power", "Mask", "<p>False identity</p>"), flags: { "foundry-mcp": { labelOnly: true } } }, item("weapon", "Broadsword", "<p>Damage +3</p>"));
+  await refreshTerms();
+  const root = make("<label>Mask</label><strong>Mask:</strong><p>Mask your scent with a Broadsword.</p>");
+  addTooltips(root);
+  expect(tips(root)).toEqual(["Mask", "Mask:", "Broadsword"]);
+});
+
 test("reports what is live", () => {
   const root = make("<p>Fame</p>");
   document.body.append(root);
@@ -68,4 +76,24 @@ test("only touches game windows", () => {
   sheet.className = "application wod5e";
   onRenderWindow({ element: sheet }, sheet);
   expect(tips(sheet)).toEqual(["Fame"]);
+});
+
+test("a keyword on a line of its own does not take over the lines around it", () => {
+  const root = make("<p>Fame<br>Strength is good<br>more</p><div>Fame <span>and more</span></div>");
+  addTooltips(root);
+  expect(tips(root)).toEqual(["Fame", "Strength", "Fame"]);
+  expect(root.querySelector("p")!.dataset.tooltipHtml).toBeUndefined();
+});
+
+test("players never see hidden pages or secret blocks in a tooltip", async () => {
+  const hidden = { ...page("Hidden", "<p>no</p>"), testUserPermission: () => false };
+  const shown = { ...page("Shown", '<p>yes</p><section class="secret"><p>LEAK</p></section><section class="secret revealed">told</section>'), testUserPermission: () => true };
+  g.game.journal = [{ visible: true, flags: { "foundry-mcp": { glossary: true } }, pages: [hidden, shown] }];
+  g.game.user = { isGM: false };
+  await refreshTerms();
+  const root = make("<p>Hidden</p><p>Shown</p>");
+  addTooltips(root);
+  expect(tips(root)).toEqual(["Shown"]);
+  expect(root.innerHTML).toContain("told");
+  expect(root.innerHTML).not.toContain("LEAK");
 });

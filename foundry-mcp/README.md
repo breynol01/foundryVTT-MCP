@@ -14,8 +14,8 @@ The settings are stored in this browser only. Only GMs connect, and only one GM 
 ## On Vampire (WoD5e) sheets
 - Pick a clan, predator type, merit, flaw, background, weapon or armor from the sheet's + buttons. Choices come from the world's compendiums and Items tab.
 - Choosing a clan shows its Disciplines. Adding a Discipline dot asks which power to take.
-- Choosing a predator type offers what it gives. Changing it takes the old gains back.
-- Rest the pointer on a rules keyword for about half a second to see what it means.
+- Choosing a predator type offers what it gives. Changing or removing it takes the old gains back.
+- Rest the pointer on a rules keyword, or the name of a weapon or piece of gear, for about half a second to see what it means.
 
 The module ships no rulebook content. It shows whatever the world's compendiums hold.
 

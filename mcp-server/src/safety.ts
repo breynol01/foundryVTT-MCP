@@ -42,3 +42,11 @@ export function saveBackup(world: string, operation: string, documents: unknown,
   writeFileSync(file, JSON.stringify(documents, null, 2), { flag: "wx", mode: 0o600 });
   return file;
 }
+
+let last: Promise<unknown> = Promise.resolve();
+/** Runs loads one after another: two at once would both find a document missing, and both create it. */
+export function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const run = last.then(task, task);
+  last = run.catch(() => {});
+  return run;
+}
