@@ -6,6 +6,7 @@ const matter = require("gray-matter");
 const yaml = require("js-yaml");
 const { renderMarkdown } = require("./markdown");
 const { parsePdf } = require("./pdf");
+const { buildNpcPayload } = require("./dnd5e");
 
 const app = express();
 app.use(express.json({ limit: "10mb" }));
@@ -75,14 +76,41 @@ function walkVaultFiles(rootDir) {
   return results;
 }
 
-function mapFrontmatterToDocument({ filePath, data, content }) {
+function stripNpcPrefix(basename) {
+  return basename.replace(/^NPC\s*-\s*/i, "").trim();
+}
+
+function mapFrontmatterToDocument({ filePath, data, content, rawContent }) {
   const type = String(data.type || "journal").toLowerCase();
   const ext = path.extname(filePath);
-  const name = data.title || data.name || path.basename(filePath, ext);
+  const name =
+    data.title ||
+    data.name ||
+    data.full_name ||
+    stripNpcPrefix(path.basename(filePath, ext));
   const pack = data.compendium || data.pack || undefined;
   const foundryId = data.foundryId || data._id;
 
   if (type === "npc" || type === "actor") {
+    let system;
+    let items = [];
+
+    if (typeof rawContent === "string" && rawContent.length > 0) {
+      // Markdown path: extract Fantasy Statblocks fence + build dnd5e payload.
+      ({ system, items } = buildNpcPayload({
+        rawMarkdown: rawContent,
+        frontmatter: data,
+      }));
+    } else {
+      // Non-markdown input (e.g., PDF NPC sidecar). Fall back to whatever the
+      // caller hands us as biography content and leave stats empty.
+      system = data.system && typeof data.system === "object" ? { ...data.system } : {};
+      if (typeof content === "string" && content.length) {
+        system.details = system.details || {};
+        system.details.biography = { value: content, public: "" };
+      }
+    }
+
     return {
       type: "Actor",
       pack,
@@ -90,9 +118,9 @@ function mapFrontmatterToDocument({ filePath, data, content }) {
         _id: foundryId,
         name,
         type: "npc",
-        system: data.system || {},
-        notes: { value: content }
-      }
+        system,
+        items,
+      },
     };
   }
 
@@ -179,7 +207,12 @@ async function loadPayload({ filePaths, filterType }) {
         }
         const clipped = content.slice(0, MAX_CONTENT_CHARS);
         const html = renderMarkdown(clipped);
-        const doc = mapFrontmatterToDocument({ filePath, data, content: html });
+        const doc = mapFrontmatterToDocument({
+          filePath,
+          data,
+          content: html,
+          rawContent: clipped,
+        });
         if (doc) documents.push(doc);
       }
     } catch (err) {
