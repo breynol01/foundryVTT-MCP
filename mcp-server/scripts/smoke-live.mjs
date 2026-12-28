@@ -59,6 +59,25 @@ try {
   assert.equal(stored.data.system.skills.stealth.value, 3);
   assert.equal(stored.data.items[0].system.level, 2);
   step("search, update and read back");
+
+  const track = ({ created }) => {
+    made.push(...created.map((c) => c.uuid));
+    for (const c of created) assert.deepEqual(c.mismatches, [], `${c.name}: dropped ${c.mismatches}`);
+    return created[0].uuid;
+  };
+  const nine = Object.fromEntries(["Strength", "Dexterity", "Stamina", "Charisma", "Manipulation", "Composure", "Intelligence", "Wits", "Resolve"].map((a) => [a, 2]));
+  const ada = track(await call("vtm_create_pc", { name: "ZZ Test Ada", folder: "ZZ Test", attributes: nine, skills: { "Animal Ken": 1, Stealth: 3 }, specialties: { Stealth: ["Crowds"] }, disciplines: { "Blood Sorcery": 1, Auspex: 2 },
+    items: [{ type: "power", name: "ZZ Power", discipline: "Auspex", level: 1, dicePool: "Resolve + Auspex" }, { type: "clan", name: "ZZ Clan", bane: "<p>x</p>" }, { type: "feature", name: "ZZ Merit", featureType: "merit", points: 2 }] }));
+  const npc = track(await call("vtm_create_npc", { name: "ZZ Test Ned", folder: "ZZ Test", kind: "vampire", pools: { physical: 5, social: 3 }, exceptional: { Politics: 7 }, disciplines: { Potence: 2, Celerity: null }, difficulty: { normal: 3, strongest: 4 }, health: 6 }));
+  const coterie = await call("vtm_create_coterie", { name: "ZZ Test Coterie", folder: "ZZ Test", memberUuids: [ada, npc], chasse: 1 });
+  const group = track(coterie);
+  assert.ok(coterie.members.results.every((r) => r.ok && !r.mismatches.length), JSON.stringify(coterie.members));
+  const { documents } = await call("foundry_get", { uuids: [ada, npc, group] });
+  assert.equal(documents[0].data.system.health.max, 5);
+  assert.equal(documents[0].data.items.length, 3);
+  assert.equal(documents[1].data.system.group, documents[2].uuid.split(".").pop());
+  assert.deepEqual(documents[2].data.system.members, [ada, npc]);
+  step("vtm_* builders: PC, NPC and coterie");
 } finally {
   if (made.length) await remove(made);
   const leftover = (await call("foundry_world_info")).folders.filter((f) => !before.folders.includes(f.id) && f.path.startsWith("ZZ Test"));

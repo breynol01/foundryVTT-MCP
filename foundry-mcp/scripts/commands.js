@@ -51,6 +51,17 @@ function summary(doc) {
   };
 }
 
+/** Foundry re-serializes HTML fields (entities, whitespace between tags), which is not a lost write. */
+function sameHtml(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || !/[<&]/.test(a) || !globalThis.document) return false;
+  const clean = (html) => {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    return template.innerHTML.replace(/\s+/g, " ").replace(/> </g, "><").trim();
+  };
+  return clean(a) === clean(b);
+}
+
 const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /**
@@ -66,7 +77,7 @@ export function findMismatches(sent, stored, path = "", out = []) {
   } else if (Array.isArray(sent) && Array.isArray(stored)) {
     if (sent.length !== stored.length) out.push(path);
     else sent.forEach((value, i) => findMismatches(value, stored[i], `${path}.${i}`, out));
-  } else if (!(sent === stored || (sent === null && stored === undefined))) {
+  } else if (!(sent === stored || (sent === null && stored === undefined) || sameHtml(sent, stored))) {
     out.push(path);
   }
   return out;
@@ -168,24 +179,30 @@ export const commands = {
     return { documents };
   },
 
-  async "doc.create"({ type, documents, folder, pack, parentUuid }) {
+  async "doc.create"({ type, documents: sent, folder, pack, parentUuid }) {
+    // Foundry may return a batch in another order, so each document gets its id here and is matched by it.
+    const documents = sent.map((d) => ({ ...d, _id: foundry.utils.randomID() }));
     let created;
     if (parentUuid) {
       assertType(type, EMBEDDED);
       const parent = await resolve(parentUuid);
-      created = await parent.createEmbeddedDocuments(type, documents);
+      created = await parent.createEmbeddedDocuments(type, documents, { keepId: true });
     } else {
       assertType(type);
       if (pack) getPack(pack);
       const folderId = folder ? (await ensureFolder({ type, path: folder, pack })).id : undefined;
       const data = documents.map((d) => (folderId ? { ...d, folder: folderId } : d));
-      created = await CONFIG[type].documentClass.createDocuments(data, pack ? { pack } : {});
+      created = await CONFIG[type].documentClass.createDocuments(data, { keepId: true, ...(pack ? { pack } : {}) });
     }
     if (created.length !== documents.length) {
       throw new CommandError("PARTIAL_CREATE", `Foundry created ${created.length} of ${documents.length} documents: ${created.map((d) => d.uuid).join(", ") || "none"}.`);
     }
+    const byId = new Map(created.map((doc) => [doc.id, doc]));
     return {
-      created: created.map((doc, i) => ({ ...summary(doc), mismatches: findMismatches(documents[i], doc.toObject()) }))
+      created: documents.map((data) => {
+        const doc = byId.get(data._id);
+        return { ...summary(doc), mismatches: findMismatches(data, doc.toObject()) };
+      })
     };
   },
 

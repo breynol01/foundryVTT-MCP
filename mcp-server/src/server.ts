@@ -6,6 +6,7 @@ import { createJournalsSchema, buildImportPayload as buildJournalsPayload } from
 import { createActorsSchema, buildImportPayload as buildActorsPayload } from "./tools/createActors.js";
 import { registerWorldTools } from "./tools/world.js";
 import { registerDocumentTools } from "./tools/documents.js";
+import { registerVtmTools } from "./tools/vtm.js";
 import { Bridge } from "./bridge.js";
 
 const VAULT_PATH = process.env.VAULT_PATH || "";
@@ -80,6 +81,7 @@ server.tool(
 const bridge = new Bridge({ world: process.env.FOUNDRY_WORLD });
 registerWorldTools(server, bridge);
 registerDocumentTools(server, bridge);
+registerVtmTools(server, bridge, { vaultPath: VAULT_PATH });
 
 const transport = new StdioServerTransport();
 try {
