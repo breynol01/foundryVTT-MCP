@@ -8,7 +8,7 @@ import { allItems } from "./library.js";
 const FLAG = "foundry-mcp";
 const ITEM_TYPES = ["clan", "predatorType", "resonance", "feature", "power"];
 /** Text the user edits, or that already explains itself. */
-const SKIP = "input, textarea, select, button, script, style, prose-mirror, code-mirror, [contenteditable='true'], .window-header, a.content-link, [data-tooltip-html], .foundry-mcp-term";
+const SKIP = "input, textarea, select, button, script, style, prose-mirror, code-mirror, [contenteditable='true'], .window-header, a.content-link, [data-tooltip], [data-tooltip-html], .foundry-mcp-term";
 /** The windows and messages worth annotating; everything else in Foundry is left alone. */
 const WINDOWS = ".wod5e, .journal-sheet, .journal-entry-page";
 
@@ -62,7 +62,7 @@ export function refreshTerms() {
 }
 
 const explain = (element, html) => {
-  element.dataset.tooltip = "";
+  // On its own: an empty data-tooltip beside it makes Foundry look for an aria-label and show nothing.
   element.dataset.tooltipHtml = html;
   // The browser's own title would appear on top of the tooltip.
   element.removeAttribute("title");
@@ -99,6 +99,9 @@ function annotate(root, { terms, pattern }) {
     node.replaceWith(line);
   }
 }
+
+/** For checking a live world: how many keywords are known, and how many are explained on screen now. */
+export const tooltipStatus = () => ({ keywords: glossary?.terms.size ?? 0, onScreen: document.querySelectorAll("[data-tooltip-html]").length });
 
 /** Adds the tooltips under this element. Safe to run again after a re-render. */
 export function addTooltips(root) {

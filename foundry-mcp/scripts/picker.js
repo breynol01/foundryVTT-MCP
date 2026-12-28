@@ -82,7 +82,6 @@ function showRules(app, item, pen) {
   const name = pen.parentElement.querySelector(".data-item");
   const html = rulesOf(item);
   if (!name || !html) return;
-  name.dataset.tooltip = "";
   name.dataset.tooltipHtml = `<div style="max-width: 24rem; text-align: left;">${html}</div>`;
   const row = pen.closest(".flexcol")?.parentElement;
   // The clan sits in the narrow page header, where there is no room to open a panel.

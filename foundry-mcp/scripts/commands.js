@@ -3,6 +3,8 @@
  * Foundry's document API as the logged-in GM; there is no script-execution command.
  */
 
+import { tooltipStatus } from "./tooltips.js";
+
 const TOP_LEVEL = ["Actor", "Item", "JournalEntry", "Folder", "Scene", "RollTable", "Macro"];
 const EMBEDDED = ["Item", "ActiveEffect", "JournalEntryPage", "JournalEntryCategory", "TableResult", "Token", "Note", "Tile", "Drawing", "AmbientLight", "AmbientSound"];
 
@@ -121,7 +123,8 @@ export const commands = {
       folders: game.folders.contents.map((f) => ({ id: f.id, type: f.type, path: folderPath(f) })),
       packs: game.packs.contents.map((p) => ({ id: p.collection, label: p.metadata.label, type: p.documentName, locked: p.locked, count: p.index.size })),
       users: game.users.contents.map((u) => ({ id: u.id, name: u.name, role: u.role, active: u.active })),
-      modules: game.modules.filter((m) => m.active).map((m) => ({ id: m.id, version: m.version }))
+      modules: game.modules.filter((m) => m.active).map((m) => ({ id: m.id, version: m.version })),
+      tooltips: tooltipStatus()
     };
   },
 
