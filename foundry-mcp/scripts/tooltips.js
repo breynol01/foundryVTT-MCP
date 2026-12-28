@@ -4,7 +4,7 @@
  * Resonance, feature, power and piece of gear in the compendiums and Items tab.
  * A term flagged labelOnly is also an ordinary word ("Turn", "Mask"): it is explained as a label, never inside a sentence.
  */
-import { allItems, readable } from "./library.js";
+import { allItems, readable, summary } from "./library.js";
 
 const FLAG = "foundry-mcp";
 const ITEM_TYPES = ["clan", "predatorType", "resonance", "feature", "power", "weapon", "armor", "gear"];
@@ -47,7 +47,7 @@ export async function loadTerms() {
   }
   for (const type of ITEM_TYPES) {
     for (const { name, system, flags } of await allItems(type)) {
-      const html = readable([system.description, system.bane].filter(Boolean).join(""));
+      const html = readable([summary(system.description), system.bane].filter(Boolean).join(""));
       if (html) add(name.trim(), card(name, html, system.source?.book, system.source?.page), flags?.[FLAG]?.labelOnly);
     }
   }

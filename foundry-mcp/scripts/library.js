@@ -14,3 +14,6 @@ export function readable(html) {
   for (const block of template.content.querySelectorAll("section.secret:not(.revealed)")) block.remove();
   return template.innerHTML;
 }
+
+/** What a hover card shows of a long entry: everything above its first divider. */
+export const summary = (html) => (html ?? "").split(/<hr[^>]*>/i)[0];

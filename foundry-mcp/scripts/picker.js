@@ -4,7 +4,7 @@
  * in the world's compendiums and Items tab instead, and adds a button to change the current choice.
  */
 import { chooseFrom } from "./choose.js";
-import { allItems, readable } from "./library.js";
+import { allItems, readable, summary } from "./library.js";
 import { onAddPower } from "./powers.js";
 import { addTooltips } from "./tooltips.js";
 import { barred, choosePredatorGains, gainedFrom, grantsOf } from "./predator.js";
@@ -87,14 +87,14 @@ function onBrowse(actor, type, subtype) {
   return true;
 }
 
-const rulesOf = (item) => readable([item?.system?.description, item?.system?.bane].filter(Boolean).join(""));
+const rulesOf = (item, cut = (html) => html) => readable([cut(item?.system?.description), item?.system?.bane].filter(Boolean).join(""));
 
 /** The sheet prints only the name of these choices. Hovering shows the rules; on the Blood tab a click opens them in place. */
 function showRules(app, item, pen) {
   const name = pen.parentElement.querySelector(".data-item");
   const html = rulesOf(item);
   if (!name || !html) return;
-  name.dataset.tooltipHtml = `<div style="max-width: 24rem; text-align: left;">${html}</div>`;
+  name.dataset.tooltipHtml = `<div style="max-width: 24rem; text-align: left;">${rulesOf(item, summary)}</div>`;
   const row = pen.closest(".flexcol")?.parentElement;
   // The clan sits in the narrow page header, where there is no room to open a panel.
   if (item.type === "clan" || !row || name.dataset.foundryMcpRules) return;
