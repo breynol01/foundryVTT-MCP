@@ -4,7 +4,9 @@
  * in the world's compendiums and Items tab instead, and adds a button to change the current choice.
  */
 import { chooseFrom } from "./choose.js";
+import { allItems } from "./library.js";
 import { onAddPower } from "./powers.js";
+import { barred, choosePredatorGains, gainedFrom, grantsOf } from "./predator.js";
 
 const LABELS = { clan: "Clan", predatorType: "Predator Type", resonance: "Resonance" };
 /** Types a character can have many of: the "+" offers the list and adds to what is there. */
@@ -38,10 +40,7 @@ export async function applyChoice(actor, type, uuid) {
 
 /** Every item of this type, with rules text. Features are narrowed to one kind: merit, flaw or background. */
 async function browse(type, subtype) {
-  const found = game.items.filter((i) => i.type === type && i.visible);
-  const packs = [...game.packs].filter((p) => p.documentName === "Item" && p.visible && [...p.index].some((e) => e.type === type));
-  for (const documents of await Promise.all(packs.map((p) => p.getDocuments({ type })))) found.push(...documents);
-  return found
+  return (await allItems(type))
     .filter((i) => type !== "feature" || i.system.featuretype === subtype)
     .map((i) => {
       const { points, weaponvalue, armorvalue, source, description } = i.system;
@@ -101,6 +100,11 @@ function showRules(app, item, pen) {
     panel.style.cssText = "display: block; height: auto; flex: none; text-align: left; padding: 0.5rem;";
     panel.innerHTML = html;
     panel.prepend(Object.assign(document.createElement("strong"), { textContent: item.name }));
+    if (item.type === "predatorType" && app.isEditable && app.document.type === "vampire" && !app.document.system.locked) {
+      const review = Object.assign(document.createElement("button"), { type: "button", className: "foundry-mcp-gains-button", textContent: gainedFrom(item) ? "Change what you gained" : "Add these to your character" });
+      review.addEventListener("click", () => reviewGains(app.document, item).catch(failed("predatorType")));
+      panel.append(review);
+    }
     row.after(panel);
   };
   name.addEventListener("click", () => {
@@ -112,22 +116,33 @@ function showRules(app, item, pen) {
 
 async function choose(actor, type, choices) {
   const documents = await Promise.all(choices.map((c) => fromUuid(c.uuid)));
-  const described = choices.map((c, i) => ({ ...c, html: rulesOf(documents[i]) }));
+  const described = choices.map((c, i) => ({ ...c, html: rulesOf(documents[i]), locked: type === "predatorType" ? barred(actor, documents[i]) : null }));
   const held = actor.items.find((i) => i.type === type);
   const current = held && (described.find((c) => c.uuid === held._stats?.compendiumSource) ?? described.find((c, i) => documents[i]?.name === held.name));
   if (current) {
     current.meta = "Current";
+    current.locked = null;
     described.sort((a, b) => (b === current) - (a === current));
   }
   const uuid = await chooseFrom({ title: `Choose ${LABELS[type]}`, choices: described, classes: [actor.system.gamesystem ?? "vampire"] });
-  if (uuid) await applyChoice(actor, type, uuid);
+  if (!uuid) return;
+  if (type === "predatorType" && actor.type === "vampire") await choosePredatorGains(actor, documents[choices.findIndex((c) => c.uuid === uuid)]);
+  else await applyChoice(actor, type, uuid);
 }
 
-const open = (actor, type, choices) =>
-  choose(actor, type, choices).catch((error) => {
-    console.error("[foundry-mcp]", error);
-    ui.notifications.error(`Could not set the ${LABELS[type]}: ${error.message}`);
-  });
+/** The compendium entry behind the type on the sheet, which may have been copied before gains were listed. */
+async function reviewGains(actor, held) {
+  const documents = await allItems("predatorType");
+  const source = documents.find((d) => d.uuid === held._stats?.compendiumSource) ?? documents.find((d) => d.name === held.name);
+  if (!grantsOf(source)) return ui.notifications.warn(`No list of gains was found for ${held.name}.`);
+  await choosePredatorGains(actor, source);
+}
+
+const failed = (type) => (error) => {
+  console.error("[foundry-mcp]", error);
+  ui.notifications.error(`Could not set the ${LABELS[type]}: ${error.message}`);
+};
+const open = (actor, type, choices) => choose(actor, type, choices).catch(failed(type));
 
 export function onRenderActorSheet(app, element) {
   const actor = app.document;

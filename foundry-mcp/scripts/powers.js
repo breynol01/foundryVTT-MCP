@@ -4,6 +4,7 @@
  */
 import { chooseFrom } from "./choose.js";
 import { savedDisciplines } from "./disciplines.js";
+import { allItems } from "./library.js";
 
 const ACTOR_TYPES = ["vampire", "ghoul"];
 /** Rituals have no dots of their own: Blood Sorcery sets the highest level you can learn. */
@@ -27,9 +28,7 @@ const hasPowerPacks = () =>
 
 /** Every power of this Discipline the actor lacks. `locked` says why one cannot be taken now. */
 export async function listPowers(actor, key, cap = levelCap(actor, key)) {
-  const found = game.items.filter((i) => i.type === "power" && i.visible);
-  const packs = [...game.packs].filter((p) => p.documentName === "Item" && p.visible && [...p.index].some((e) => e.type === "power"));
-  for (const documents of await Promise.all(packs.map((p) => p.getDocuments({ type: "power" })))) found.push(...documents);
+  const found = await allItems("power");
 
   const mine = owned(actor, key);
   const seen = new Set();
