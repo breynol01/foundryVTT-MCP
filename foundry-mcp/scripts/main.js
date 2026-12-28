@@ -1,6 +1,7 @@
 import { BridgeClient } from "./bridge.js";
 import { onClanAdded, onClanRemoved } from "./clan-disciplines.js";
 import { onRenderActorSheet } from "./picker.js";
+import { onPreUpdateActor, onUpdateActor } from "./powers.js";
 
 const MODULE_ID = "foundry-mcp";
 const DEFAULT_URL = "ws://127.0.0.1:31416";
@@ -56,3 +57,5 @@ Hooks.on("renderActorSheetV2", (app, element) => {
 
 Hooks.on("createItem", onClanAdded);
 Hooks.on("deleteItem", onClanRemoved);
+Hooks.on("preUpdateActor", onPreUpdateActor);
+Hooks.on("updateActor", onUpdateActor);

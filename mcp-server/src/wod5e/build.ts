@@ -40,7 +40,7 @@ const common = {
 const itemBase = { name: z.string().min(1), description: text.default("").describe("HTML"), book: text.default(""), page: text.default("").describe("Printed page number") };
 const pool = text.optional().describe("Dice pool such as 'Resolve + Auspex'");
 export const itemSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("power"), ...itemBase, discipline: text, level: z.number().int().min(0).max(5), cost: z.number().int().min(0).default(0).describe("Rouse checks"), dicePool: pool }).strict(),
+  z.object({ type: z.literal("power"), ...itemBase, discipline: text, level: z.number().int().min(0).max(5), cost: z.number().int().min(0).default(0).describe("Rouse checks"), dicePool: pool, amalgam: z.record(text, dots).default({}).describe("Other Disciplines and dots needed to take it"), prerequisites: z.array(text).default([]).describe("Powers needed first") }).strict(),
   z.object({ type: z.literal("clan"), ...itemBase, bane: text.default("").describe("HTML"), disciplines: z.array(text).default([]).describe("Clan Disciplines; the module shows them on a sheet when the clan is chosen") }).strict(),
   z.object({ type: z.literal("predatorType"), ...itemBase, dicePool: pool }).strict(),
   z.object({ type: z.literal("feature"), ...itemBase, featureType: z.enum(["merit", "flaw", "background", "boon"]), points: dots.default(0) }).strict(),
@@ -90,8 +90,13 @@ export function buildItem(schema: Wod5eSchema, item: ItemInput): { name: string;
       system.quantity = item.quantity;
       break;
   }
-  const flags = item.type === "clan" ? { flags: { "foundry-mcp": { disciplines: item.disciplines.map((d) => requireKey(schema, "disciplines", d)) } } } : {};
-  return { name: item.name, type: item.type, system, ...flags };
+  // Read by the module's sheet helpers: clan-disciplines.js and powers.js.
+  let own: Record<string, unknown> | undefined;
+  if (item.type === "clan") own = { disciplines: item.disciplines.map((d) => requireKey(schema, "disciplines", d)) };
+  if (item.type === "power" && (Object.keys(item.amalgam).length || item.prerequisites.length)) {
+    own = { requires: { disciplines: Object.fromEntries(Object.entries(item.amalgam).map(([d, n]) => [requireKey(schema, "disciplines", d), n])), powers: item.prerequisites } };
+  }
+  return { name: item.name, type: item.type, system, ...(own ? { flags: { "foundry-mcp": own } } : {}) };
 }
 
 export const pcShape = {

@@ -30,7 +30,7 @@ beforeEach(() => {
   };
   g.fromUuid = async (uuid: string) => (uuid === "gone" ? null : { name: uuid });
   g.ui = { notifications: { error: (m: string) => log.push(m), warn: (m: string) => log.push(m) } };
-  g.foundry = { applications: { api: { DialogV2: { prompt: async () => choice } } } };
+  g.foundry = { applications: { api: { DialogV2: { wait: async () => choice } } } };
   element = document.createElement("form");
   element.innerHTML = '<div><a data-action="createItem" data-type="clan"><i></i></a></div><div><a data-action="createItem" data-type="predatorType"></a></div><div><a data-action="createItem" data-type="power"></a></div>';
   systemHandler = vi.fn();

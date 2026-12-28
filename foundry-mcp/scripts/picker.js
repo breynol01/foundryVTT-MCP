@@ -2,6 +2,9 @@
  * WoD5e's "+" beside Clan and Predator Type only creates a blank item. This offers the ones already
  * in the world's compendiums and Items tab instead, and adds a button to change the current choice.
  */
+import { chooseFrom } from "./choose.js";
+import { onAddPower } from "./powers.js";
+
 const LABELS = { clan: "Clan", predatorType: "Predator Type" };
 const wired = new WeakSet();
 
@@ -28,16 +31,9 @@ export async function applyChoice(actor, type, uuid) {
 }
 
 async function choose(actor, type, choices) {
-  const select = document.createElement("select");
-  select.name = "choice";
-  select.append(...choices.map(({ uuid, label }) => new Option(label, uuid)));
-  const uuid = await foundry.applications.api.DialogV2.prompt({
-    window: { title: `Choose ${LABELS[type]}` },
-    classes: ["wod5e", actor.system.gamesystem ?? "vampire", "dialog"],
-    content: select.outerHTML,
-    ok: { label: "Choose", callback: (_event, button) => button.form.elements.choice.value },
-    rejectClose: false
-  });
+  const documents = await Promise.all(choices.map((c) => fromUuid(c.uuid)));
+  const described = choices.map((c, i) => ({ ...c, html: [documents[i]?.system?.description, documents[i]?.system?.bane].filter(Boolean).join("") }));
+  const uuid = await chooseFrom({ title: `Choose ${LABELS[type]}`, choices: described, classes: [actor.system.gamesystem ?? "vampire"] });
   if (uuid) await applyChoice(actor, type, uuid);
 }
 
@@ -57,6 +53,11 @@ export function onRenderActorSheet(app, element) {
     element.addEventListener("click", (event) => {
       const target = event.target.closest?.('[data-action="createItem"]');
       const type = target?.dataset.type;
+      if (type === "power" && onAddPower(actor, target.dataset.subtype)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (!Object.hasOwn(LABELS, type ?? "")) return;
       const choices = listChoices(type);
       if (!choices.length) return;
