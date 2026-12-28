@@ -77,6 +77,7 @@ To add work: open a GitHub issue in this repo and it will appear in the project 
 
 ## Vampire (WoD5e) tools
 - `vtm_create_pc/npc/item/coterie` build documents; names are checked against the live world's own lists.
+- `vtm_load_library` loads rules JSON from the vault's `09_Rules/Foundry Data/` into world compendiums, updating items with the same type and name.
 - `vtm_sync_note` turns vault notes into actors and journals and writes `foundry_uuid` back. It reports missing stats and never invents them. Secrets and Notes sections go on a Storyteller-only page.
 - This repo is public. Never commit text or data taken from a rulebook; it lives in the vault.
 - Live check: `FOUNDRY_WORLD=vtm node mcp-server/scripts/smoke-live.mjs` (creates and removes `ZZ Test` documents).

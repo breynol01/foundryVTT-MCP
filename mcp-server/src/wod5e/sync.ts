@@ -13,11 +13,11 @@ type Update = { uuid: string; changes: Record<string, unknown> };
 type Results = { results: Array<{ uuid: string; ok: boolean; error?: string; mismatches?: string[] }> };
 type Created = { created: Array<{ uuid: string; mismatches: string[] }> };
 
-async function readInside(vault: string, path: string): Promise<{ path: string; raw: string }> {
+export async function readInside(vault: string, path: string, extension = ".md"): Promise<{ path: string; raw: string }> {
   const root = await realpath(vault);
-  const full = await realpath(resolvePath(root, path)).catch(() => { throw new BridgeError("NOTE_NOT_FOUND", `No note at ${path}`); });
+  const full = await realpath(resolvePath(root, path)).catch(() => { throw new BridgeError("NOTE_NOT_FOUND", `No file at ${path}`); });
   const rel = relative(root, full);
-  if (rel.startsWith("..") || isAbsolute(rel) || !rel.endsWith(".md")) throw new BridgeError("BAD_PATH", `${path} is not a note in this vault.`);
+  if (rel.startsWith("..") || isAbsolute(rel) || !rel.endsWith(extension)) throw new BridgeError("BAD_PATH", `${path} is not a ${extension} file in this vault.`);
   return { path: rel, raw: await readFile(full, "utf8") };
 }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { BridgeError, type Bridge } from "../bridge.js";
 import { Confirmations, saveBackup } from "../safety.js";
 import { buildItem, buildNpc, buildPc, itemSchema, npcShape, pcShape, type Wod5eSchema } from "../wod5e/build.js";
+import { loadLibrary } from "../wod5e/library.js";
 import { syncNotes } from "../wod5e/sync.js";
 import type { StoredDocument } from "./documents.js";
 import { guarded } from "./result.js";
@@ -66,6 +67,17 @@ export function registerVtmTools(server: McpServer, bridge: Bridge, options: { v
       guarded(async () => {
         if (!options.vaultPath) throw new BridgeError("NO_VAULT", "VAULT_PATH is not set for this server.");
         return syncNotes(bridge, await loadSchema(), options.vaultPath, paths, confirmations, confirmationToken, options.backupDir);
+      }),
+  );
+
+  server.tool(
+    "vtm_load_library",
+    "Load rules files (JSON) from the vault's '09_Rules/Foundry Data/' into world compendiums. Items that already exist with the same type and name are updated in place. Overwriting more than 10 items returns a confirmationToken first: show the user, and repeat the call with it only once they agree.",
+    { paths: z.array(z.string().min(1)).min(1).max(50).describe("Paths relative to the vault"), confirmationToken: z.string().optional() },
+    ({ paths, confirmationToken }) =>
+      guarded(async () => {
+        if (!options.vaultPath) throw new BridgeError("NO_VAULT", "VAULT_PATH is not set for this server.");
+        return loadLibrary(bridge, await loadSchema(), options.vaultPath, paths, confirmations, confirmationToken, options.backupDir);
       }),
   );
 }
