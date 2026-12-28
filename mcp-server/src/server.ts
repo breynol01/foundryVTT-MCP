@@ -4,7 +4,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { readObsidianSchema, readObsidianNotes } from "./tools/readObsidian.js";
 import { createJournalsSchema, buildImportPayload as buildJournalsPayload } from "./tools/createJournals.js";
 import { createActorsSchema, buildImportPayload as buildActorsPayload } from "./tools/createActors.js";
-import { listJournalsSchema, LIST_JOURNALS_UNAVAILABLE } from "./tools/listJournals.js";
+import { registerWorldTools } from "./tools/world.js";
+import { Bridge } from "./bridge.js";
 
 const VAULT_PATH = process.env.VAULT_PATH || "";
 const parsedMaxFiles = parseInt(process.env.MAX_FILES || "500", 10);
@@ -75,16 +76,8 @@ server.tool(
   },
 );
 
-server.tool(
-  "foundry_list_journals",
-  "List existing journal entries in the Foundry VTT world. Currently a stub — requires a running game session.",
-  listJournalsSchema.shape,
-  async () => {
-    return {
-      content: [{ type: "text", text: LIST_JOURNALS_UNAVAILABLE }],
-    };
-  },
-);
+const bridge = new Bridge({ world: process.env.FOUNDRY_WORLD });
+registerWorldTools(server, bridge);
 
 const transport = new StdioServerTransport();
 try {
@@ -93,3 +86,6 @@ try {
   console.error(`[foundry-mcp] Failed to start MCP server: ${(err as Error).message}`);
   process.exit(1);
 }
+
+// Start the hub right away so an open Foundry tab can connect before the first tool call.
+bridge.status().catch((err: Error) => console.error(`[foundry-mcp] ${err.message}`));

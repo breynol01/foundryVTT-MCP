@@ -1,8 +1,8 @@
 {
   "id": "foundry-mcp",
   "title": "Foundry MCP",
-  "description": "Minimal Foundry VTT module for MCP-driven asset creation via a proxy service.",
-  "version": "0.0.2",
+  "description": "Lets Claude read and edit this world through a local MCP bridge, and imports JSON payloads.",
+  "version": "0.1.0",
   "license": "MIT",
   "authors": [
     {
@@ -11,10 +11,13 @@
   ],
   "compatibility": {
     "minimum": "13.351",
-    "verified": "13.351"
+    "verified": "14.368"
   },
   "scripts": [
     "scripts/foundry-mcp.js"
+  ],
+  "esmodules": [
+    "scripts/main.js"
   ],
   "media": [
     {
