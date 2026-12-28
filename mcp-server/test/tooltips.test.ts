@@ -61,6 +61,16 @@ test("an ordinary-word term is explained as a label, not inside a sentence; gear
   expect(tips(root)).toEqual(["Mask", "Mask:", "Broadsword"]);
 });
 
+test("a long entry shows only the part above its divider, and still its bane", async () => {
+  const clan = item("clan", "Brujah", "<p>Rebels</p><hr /><p>Long history</p>");
+  g.game.items.push({ ...clan, system: { ...clan.system, bane: "<p>Rage</p>" } });
+  await refreshTerms();
+  const root = make("<p>Brujah</p>");
+  addTooltips(root);
+  expect(root.innerHTML).toMatch(/Rebels.*Rage/);
+  expect(root.innerHTML).not.toContain("Long history");
+});
+
 test("reports what is live", () => {
   const root = make("<p>Fame</p>");
   document.body.append(root);
