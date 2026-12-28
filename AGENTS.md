@@ -86,4 +86,6 @@ To add work: open a GitHub issue in this repo and it will appear in the project 
 - `foundry-mcp/scripts/clan-disciplines.js`: adding a clan to a vampire shows its Disciplines (from `flags.foundry-mcp.disciplines` on the clan item) at 0 dots; removing it hides the unused ones.
 - `foundry-mcp/scripts/powers.js`: raising a Discipline on an open sheet asks for one power per dot, by level, amalgam and prerequisite (`flags.foundry-mcp.requires` on the power). The sheet's + uses the same list. Edits made through the bridge pass `foundryMcpBridge` so they never open dialogs.
 - `foundry-mcp/scripts/picker.js`: also lists merits, flaws, backgrounds, weapons and armor behind the sheet's + buttons.
+- `foundry-mcp/scripts/predator.js`: after a predator type is picked, one window offers what it gives (`flags.foundry-mcp.grants` on the type) and adds it. What was added is recorded in `flags.foundry-mcp.gained` on the character's copy, so changing the type or the choices takes it back first.
 - `foundry-mcp/scripts/choose.js`: the shared choice dialog.
+- `foundry-mcp/scripts/library.js`: loads every visible item of a type.
