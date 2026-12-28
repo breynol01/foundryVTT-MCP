@@ -47,6 +47,7 @@ test("writing the UUID changes only that line", () => {
 let dir: string;
 let vault: string;
 let docs: Map<string, any>;
+let packs: Array<{ id: string }>;
 let client: Client;
 let teardown: () => Promise<void>;
 
@@ -55,17 +56,21 @@ beforeEach(async () => {
   vault = join(dir, "vault");
   mkdirSync(vault);
   docs = new Map();
+  packs = [];
   const hub = await newHub();
   const missing = () => Object.assign(new Error("No document"), { code: "NOT_FOUND" });
   const world = fakeWorld(hub.port, "vtm", (cmd, args) => {
     if (cmd === "world.schema") return { system: "wod5e", wod5e: schema };
+    if (cmd === "world.info") return { packs };
+    if (cmd === "pack.ensure") { if (!packs.some((p) => p.id === `world.${args.name}`)) packs.push({ id: `world.${args.name}` }); return {}; }
+    if (cmd === "doc.search" && args.pack) return { results: [...docs].filter(([, d]) => d.pack === args.pack).map(([uuid, d]) => ({ uuid, name: d.name, type: d.type })) };
     if (cmd === "doc.search") return { results: [...docs].filter(([, d]) => d.documentType === args.type && d.name.includes(args.query)).map(([uuid, d]) => ({ uuid, name: d.name })) };
     if (cmd === "doc.get") return { documents: args.uuids.map((uuid: string) => { if (!docs.has(uuid)) throw missing(); return docs.get(uuid); }) };
     if (cmd === "doc.create") {
       return { created: args.documents.map((data: any) => {
         const id = `id${docs.size}`;
         const uuid = args.parentUuid ? `${args.parentUuid}.${args.type}.${id}` : `${args.type}.${id}`;
-        const doc = { uuid, name: data.name, documentType: args.type, type: data.type ?? null, folder: args.folder ?? null, data: { pages: [], ...structuredClone(data), _id: id } };
+        const doc = { uuid, name: data.name, documentType: args.type, type: data.type ?? null, folder: args.folder ?? null, pack: args.pack, data: { pages: [], ...structuredClone(data), _id: id } };
         docs.set(uuid, doc);
         if (args.parentUuid) docs.get(args.parentUuid).data.pages.push(doc.data);
         return { uuid, mismatches: [] };
@@ -169,4 +174,31 @@ test("sync: stays inside the vault, leaves PCs alone, confirms bulk updates", as
   const preview = await call("vtm_sync_note", { paths });
   expect(preview.confirmationRequired).toBe(true);
   expect((await call("vtm_sync_note", { paths, confirmationToken: preview.confirmationToken })).synced).toHaveLength(11);
+});
+
+test("library: loads a pack, updates in place, confirms bulk overwrites, rejects bad files", async () => {
+  const power = (i: number, dicePool = "Resolve + Auspex") => ({ type: "power", name: `P${i}`, discipline: "Auspex", level: 1, dicePool });
+  const write = (items: object[]) => writeFileSync(join(vault, "a.json"), JSON.stringify({ pack: { name: "vtm-x", label: "X", folder: "Auspex" }, items }));
+  const paths = ["a.json"];
+  write([power(1)]);
+  expect((await call("vtm_load_library", { paths })).loaded[0]).toMatchObject({ pack: "world.vtm-x", created: 1, updated: 0 });
+  write([power(1, "Auspex"), power(2)]);
+  const second = await call("vtm_load_library", { paths });
+  expect(second.loaded[0]).toMatchObject({ created: 1, updated: 1 });
+  expect(second.backup).toBeTruthy();
+  expect(docs.size).toBe(2);
+  expect(only().data.system.dicepool).toEqual({ pool0000: { path: "disciplines.auspex" }, "-=pool0001": null });
+
+  const many = Array.from({ length: 11 }, (_, i) => power(i));
+  write(many);
+  await call("vtm_load_library", { paths });
+  const preview = await call("vtm_load_library", { paths });
+  expect(preview.confirmationRequired).toBe(true);
+  write(many.map((p) => ({ ...p, level: 2 })));
+  expect((await call("vtm_load_library", { paths, confirmationToken: preview.confirmationToken })).error).toContain("CONFIRMATION_MISMATCH");
+
+  write([power(1), power(1)]);
+  expect((await call("vtm_load_library", { paths })).error).toContain("twice");
+  write([{ ...power(1), colour: "red" }]);
+  expect((await call("vtm_load_library", { paths })).error).toContain("BAD_LIBRARY_FILE");
 });
