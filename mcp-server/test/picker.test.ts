@@ -81,3 +81,28 @@ test("a missing source leaves the current clan alone", async () => {
   await expect(applyChoice(actor, "clan", "gone")).rejects.toThrow("Could not find");
   expect(log).toEqual([]);
 });
+
+test("the + for merits lists only merits with their rules, and adds to what is there", async () => {
+  const feature = (name: string, featuretype: string) => ({ uuid: name, name, type: "feature", folder: { name: "Merits" }, system: { featuretype, points: 2, source: { book: "Core", page: "179" }, description: `<p>About ${name}</p>` } });
+  const all = [feature("Beautiful", "merit"), feature("Ugly", "flaw")];
+  g.game.packs = [{ ...pack("Traits", all), getDocuments: async () => all }];
+  let shown = "";
+  g.foundry.applications.api.DialogV2.wait = async (d: any) => { shown = d.content; return choice; };
+  element.innerHTML = '<div><a data-action="createItem" data-type="feature" data-subtype="merit"></a></div>';
+  actor.type = "vampire";
+  render();
+  choice = "Beautiful";
+  await click("a");
+  expect(systemHandler).not.toHaveBeenCalled();
+  expect(shown).toContain("About Beautiful");
+  expect(shown).toContain("•• · Merits · Core p. 179");
+  expect(shown).not.toContain("Ugly");
+  choice = "blank";
+  await click("a");
+  choice = null;
+  await click("a");
+  expect(log).toEqual(["create Beautiful", "create New merit"]);
+  actor.type = "hunter";
+  await click("a");
+  expect(systemHandler).toHaveBeenCalledTimes(1);
+});
