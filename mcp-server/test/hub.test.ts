@@ -29,9 +29,11 @@ test("origins: The Forge and localhost only", () => {
 });
 
 test("rejects bad origins, bad tokens, silent peers, and web pages posing as sessions", async () => {
-  const { port } = await hub({ helloTimeoutMs: 50 });
+  const logs: string[] = [];
+  const { port } = await hub({ helloTimeoutMs: 50, log: (m: string) => logs.push(m) });
   const session = { t: "hello", role: "session", token: TOKEN };
   expect(await closeCode(port, session, { Origin: "https://evil.com" })).toBe(401);
+  expect(logs).toEqual(["refused origin: https://evil.com"]);
   expect(await closeCode(port, session, { Origin: "https://a.forge-vtt.com" })).toBe(4401);
   expect(await closeCode(port, { ...session, token: "nope" })).toBe(4401);
   expect(await closeCode(port, null)).toBe(4401);
