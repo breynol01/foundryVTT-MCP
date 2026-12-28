@@ -2,7 +2,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { readObsidianSchema, readObsidianNotes } from "./tools/readObsidian.js";
-import { createJournalsSchema, buildImportPayload } from "./tools/createJournals.js";
+import { createJournalsSchema, buildImportPayload as buildJournalsPayload } from "./tools/createJournals.js";
+import { createActorsSchema, buildImportPayload as buildActorsPayload } from "./tools/createActors.js";
 import { listJournalsSchema, LIST_JOURNALS_UNAVAILABLE } from "./tools/listJournals.js";
 
 const VAULT_PATH = process.env.VAULT_PATH || "";
@@ -55,7 +56,19 @@ server.tool(
   "Generate a Foundry VTT import payload for journal entries. Returns JSON matching the foundry-mcp module's importPayload() schema. Feed the output to the foundry-mcp module's import function to create the entries.",
   createJournalsSchema.shape,
   async (input) => {
-    const payload = buildImportPayload(input);
+    const payload = buildJournalsPayload(input);
+    return {
+      content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+    };
+  },
+);
+
+server.tool(
+  "foundry_create_actors",
+  "Generate a Foundry VTT import payload for dnd5e NPC actors. Accepts raw NPC markdown (with the ```statblock``` fence still embedded) plus optional frontmatter. Parses the Fantasy Statblocks fence into the dnd5e v4 system schema (abilities, attributes.hp/ac/movement/senses, details.cr/type/alignment, traits.size/languages) and emits embedded feat Items for traits, actions, and reactions. Body prose (with the fence stripped) becomes the actor's biography. Returns JSON matching the foundry-mcp module's importPayload() schema. NPCs without a statblock fence still produce a valid actor with biography only.",
+  createActorsSchema.shape,
+  async (input) => {
+    const payload = buildActorsPayload(input);
     return {
       content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
     };
