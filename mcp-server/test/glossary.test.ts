@@ -59,3 +59,14 @@ test("creates a journal once, then rewrites only the pages that changed", async 
   write([term("Brawl"), term("Fight", "<p>x</p>", ["Brawl"])]);
   await expect(load()).rejects.toThrow("defined twice");
 });
+
+test("a file can keep its pages out of the tooltips", async () => {
+  const vault = mkdtempSync(join(tmpdir(), "rules-"));
+  const created: any[] = [];
+  const bridge: any = { world: "vtm", request: async (cmd: string, args: any) => (cmd === "world.info" ? { packs: [] } : cmd === "doc.create" ? (created.push(args), { created: [] }) : {}) };
+  const file = (name: string, journal: string, tooltips: boolean) => writeFileSync(join(vault, name), JSON.stringify({ pack: { name: "vtm-rules", label: "R" }, journal, tooltips, terms: [{ name: "Frenzy", text: "<p>x</p>" }] }));
+  file("rules.json", "Rules", false);
+  file("terms.json", "Terms", true);
+  await loadGlossary(bridge, vault, ["rules.json", "terms.json"], new Confirmations(), undefined, vault);
+  expect(created.map((c) => c.documents[0].flags["foundry-mcp"].glossary)).toEqual([false, true]);
+});

@@ -84,7 +84,7 @@ export function registerVtmTools(server: McpServer, bridge: Bridge, options: { v
 
   server.tool(
     "vtm_load_glossary",
-    "Load glossary files (JSON: pack, journal, terms) from the vault's '09_Rules/Foundry Data/glossary/' into a journal compendium. The module shows each term's text when it is hovered over on sheets, in dialogs, chat and journals. Only pages that differ are rewritten; more than 10 of those returns a confirmationToken first: show the user, and repeat the call with it only once they agree.",
+    "Load glossary or rules files (JSON: pack, journal, terms) from the vault's '09_Rules/Foundry Data/' into a journal compendium. The module shows each term's text when it is hovered over on sheets, in dialogs, chat and journals, unless the file sets tooltips to false. Only pages that differ are rewritten; more than 10 of those returns a confirmationToken first: show the user, and repeat the call with it only once they agree.",
     { paths: z.array(z.string().min(1)).min(1).max(50).describe("Paths relative to the vault"), confirmationToken: z.string().optional() },
     ({ paths, confirmationToken }) =>
       guarded(async () => {

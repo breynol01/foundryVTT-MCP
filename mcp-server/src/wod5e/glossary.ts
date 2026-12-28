@@ -8,6 +8,7 @@ const text = z.string();
 const glossarySchema = z.object({
   pack: z.object({ name: z.string().regex(/^[a-z0-9-]+$/), label: text.min(1) }).strict(),
   journal: text.min(1),
+  tooltips: z.boolean().default(true),
   terms: z.array(z.object({ name: text.min(1), aliases: z.array(text.min(1)).default([]), book: text.default(""), page: text.default(""), text: text.min(1) }).strict()).min(1),
 }).strict();
 type Page = { _id?: string; name: string; text?: { content?: string }; flags?: { "foundry-mcp"?: { term?: unknown } } };
@@ -15,7 +16,7 @@ type Write = { name?: string; uuid?: string; ok?: boolean; error?: string; misma
 
 /**
  * Loads glossary files into a journal compendium, one journal per file and one page per term. The module turns
- * these terms into tooltips. Pages are matched by name, and only the ones that differ are rewritten.
+ * these terms into tooltips, unless the file sets "tooltips": false (a rules reference, say). Pages are matched by name, and only the ones that differ are rewritten.
  */
 export async function loadGlossary(bridge: Bridge, vault: string, paths: string[], confirmations: Confirmations, token?: string, backupDir?: string) {
   const files = await Promise.all([...new Set(paths)].map(async (path) => {
@@ -26,13 +27,13 @@ export async function loadGlossary(bridge: Bridge, vault: string, paths: string[
       throw new BridgeError("BAD_GLOSSARY_FILE", `${path}: ${(err as Error).message}`);
     }
   }));
-  const names = files.flatMap((f) => f.terms.flatMap((t) => [t.name, ...t.aliases]));
+  const names = files.flatMap((f) => f.terms.flatMap((t) => [t.name, ...t.aliases].map((n) => (f.tooltips ? n : `${f.journal}: ${n}`))));
   const twice = names.find((n, i) => names.indexOf(n) !== i);
   if (twice) throw new BridgeError("BAD_GLOSSARY_FILE", `"${twice}" is defined twice.`);
 
   const { packs } = await bridge.request<{ packs: Array<{ id: string }> }>("world.info", {}, { write: true });
   const plan = [];
-  for (const { path, pack, journal, terms } of files) {
+  for (const { path, pack, journal, tooltips, terms } of files) {
     const id = `world.${pack.name}`;
     const listed = packs.some((p) => p.id === id)
       ? (await bridge.request<{ results: Array<{ uuid: string; name: string }> }>("doc.search", { type: "JournalEntry", pack: id, limit: 5000 }, { write: true })).results.find((r) => r.name === journal)
@@ -46,7 +47,7 @@ export async function loadGlossary(bridge: Bridge, vault: string, paths: string[
       return was.text?.content === page.text.content && JSON.stringify(term?.aliases) === JSON.stringify(aliases) && Object.entries(rest).every(([k, v]) => term?.[k] === v);
     };
     plan.push({
-      path, pack, id, journal, entry,
+      path, pack, id, journal, tooltips, entry,
       fresh: pages.filter((p) => !old.has(p.name)),
       changed: pages.filter((p) => old.has(p.name) && !same(p, old.get(p.name)!)).map((p) => ({ uuid: `${entry!.uuid}.JournalEntryPage.${old.get(p.name)!._id}`, changes: p })),
       unlisted: [...old.keys()].filter((n) => !pages.some((p) => p.name === n)),
@@ -65,11 +66,11 @@ export async function loadGlossary(bridge: Bridge, vault: string, paths: string[
   const backup = before.length ? saveBackup(bridge.world!, "glossary", before, backupDir) : null;
 
   const loaded = [];
-  for (const { path, pack, id, journal, entry, fresh, changed, unlisted } of plan) {
+  for (const { path, pack, id, journal, tooltips, entry, fresh, changed, unlisted } of plan) {
     await bridge.request("pack.ensure", { name: pack.name, label: pack.label, type: "JournalEntry" }, { write: true });
     const writes: Write[] = [];
     const create = async (args: Record<string, unknown>) => writes.push(...(await bridge.request<{ created: Write[] }>("doc.create", args, { write: true, timeoutMs: 180_000 })).created);
-    if (!entry) await create({ type: "JournalEntry", pack: id, documents: [{ name: journal, flags: { "foundry-mcp": { glossary: true } }, pages: fresh }] });
+    if (!entry) await create({ type: "JournalEntry", pack: id, documents: [{ name: journal, flags: { "foundry-mcp": { glossary: tooltips } }, pages: fresh }] });
     else if (fresh.length) await create({ type: "JournalEntryPage", parentUuid: entry.uuid, documents: fresh });
     if (changed.length) writes.push(...(await bridge.request<{ results: Write[] }>("doc.update", { updates: changed }, { write: true, timeoutMs: 180_000 })).results);
     const problems = writes.filter((w) => w.ok === false || w.mismatches?.length).map((w) => ({ page: w.name ?? w.uuid, problem: w.error ?? w.mismatches }));
