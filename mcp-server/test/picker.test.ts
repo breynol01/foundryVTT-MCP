@@ -106,3 +106,43 @@ test("the + for merits lists only merits with their rules, and adds to what is t
   await click("a");
   expect(systemHandler).toHaveBeenCalledTimes(1);
 });
+
+test("predator type rules open in place on click, stay open after a re-render, and show on hover", () => {
+  const item = { id: "p", type: "predatorType", name: "Bagger", system: { description: "<p>Preserved blood</p>" } };
+  const clan = { id: "c", type: "clan", name: "Nosferatu", system: { description: "<p>Hidden</p>", bane: "<p>Repulsive</p>" } };
+  actor.items = collection([item, clan]);
+  const html = ["p", "c"].map((id) => `<section><div class="row"><div class="flexcol"><div class="resource"><span class="data-item">x</span><a class="edit-data-item" data-action="itemEdit" data-item-id="${id}"></a></div></div></div></section>`).join("");
+  const app = { document: actor, isEditable: true };
+  const draw = () => { element.innerHTML = html; onRenderActorSheet(app, element); onRenderActorSheet(app, element); };
+  const panels = () => [...element.querySelectorAll(".foundry-mcp-rules")].map((p) => p.textContent);
+  draw();
+  const names = () => element.querySelectorAll<HTMLElement>(".data-item");
+  expect(names()[1].dataset.tooltipHtml).toContain("Repulsive");
+  expect(panels()).toEqual([]);
+  names()[0].click();
+  names()[1].click();
+  expect(panels()).toEqual(["BaggerPreserved blood"]);
+  draw();
+  expect(panels()).toEqual(["BaggerPreserved blood"]);
+  names()[0].click();
+  expect(panels()).toEqual([]);
+});
+
+test("the list opens on the current choice, marked as such", async () => {
+  actor.items = collection([{ id: "old", type: "clan", name: "Toreador", _stats: { compendiumSource: "c.toreador" }, system: {} }]);
+  element.innerHTML = '<div><a class="edit-data-item" data-action="itemEdit" data-item-id="old"></a></div>';
+  let shown = "";
+  g.foundry.applications.api.DialogV2.wait = async (d: any) => { shown = d.content; return null; };
+  render();
+  await click(".foundry-mcp-change");
+  const dialog = new DOMParser().parseFromString(shown, "text/html");
+  expect(dialog.querySelector("input[checked]")!.getAttribute("value")).toBe("c.toreador");
+  expect(dialog.querySelector("label")!.textContent).toContain("Current");
+});
+
+test("the change button sits clear of the system's pen and remove cross", () => {
+  actor.items = collection([{ id: "c", type: "clan" }, { id: "r", type: "resonance" }]);
+  element.innerHTML = '<div><a class="edit-data-item" data-action="itemEdit" data-item-id="c"></a></div><div><a class="edit-data-item" data-action="itemEdit" data-item-id="r"></a><a class="remove-data-item"></a></div>';
+  render();
+  expect([...element.querySelectorAll<HTMLElement>(".foundry-mcp-change")].map((c) => c.style.right)).toEqual(["23px", "43px"]);
+});

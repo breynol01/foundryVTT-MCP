@@ -11,6 +11,8 @@ const LABELS = { clan: "Clan", predatorType: "Predator Type", resonance: "Resona
 const BROWSED = ["feature", "weapon", "armor"];
 const BROWSING_ACTORS = ["vampire", "ghoul", "mortal"];
 const wired = new WeakSet();
+/** Which rules panels are open on each sheet, so they survive a re-render. */
+const openPanels = new WeakMap();
 
 /** Every item of this type the current user can see. Names found in several places say where they are from. */
 export function listChoices(type) {
@@ -73,9 +75,50 @@ function onBrowse(actor, type, subtype) {
   return true;
 }
 
+const rulesOf = (item) => [item?.system?.description, item?.system?.bane].filter(Boolean).join("");
+
+/** The sheet prints only the name of these choices. Hovering shows the rules; on the Blood tab a click opens them in place. */
+function showRules(app, item, pen) {
+  const name = pen.parentElement.querySelector(".data-item");
+  const html = rulesOf(item);
+  if (!name || !html) return;
+  name.dataset.tooltip = "";
+  name.dataset.tooltipHtml = `<div style="max-width: 24rem; text-align: left;">${html}</div>`;
+  const row = pen.closest(".flexcol")?.parentElement;
+  // The clan sits in the narrow page header, where there is no room to open a panel.
+  if (item.type === "clan" || !row || name.dataset.foundryMcpRules) return;
+  name.dataset.foundryMcpRules = item.type;
+  name.style.cursor = "pointer";
+
+  if (!openPanels.has(app)) openPanels.set(app, new Set());
+  const open = openPanels.get(app);
+  const draw = () => {
+    row.parentElement.querySelector(`.foundry-mcp-rules[data-type="${item.type}"]`)?.remove();
+    if (!open.has(item.type)) return;
+    const panel = document.createElement("div");
+    panel.className = "foundry-mcp-rules resource resource-contents prosemirror-resource";
+    panel.dataset.type = item.type;
+    panel.style.cssText = "height: auto; flex: none; text-align: left; padding: 0.5rem;";
+    panel.innerHTML = html;
+    panel.prepend(Object.assign(document.createElement("strong"), { textContent: item.name }));
+    row.after(panel);
+  };
+  name.addEventListener("click", () => {
+    if (!open.delete(item.type)) open.add(item.type);
+    draw();
+  });
+  draw();
+}
+
 async function choose(actor, type, choices) {
   const documents = await Promise.all(choices.map((c) => fromUuid(c.uuid)));
-  const described = choices.map((c, i) => ({ ...c, html: [documents[i]?.system?.description, documents[i]?.system?.bane].filter(Boolean).join("") }));
+  const described = choices.map((c, i) => ({ ...c, html: rulesOf(documents[i]) }));
+  const held = actor.items.find((i) => i.type === type);
+  const current = held && (described.find((c) => c.uuid === held._stats?.compendiumSource) ?? described.find((c, i) => documents[i]?.name === held.name));
+  if (current) {
+    current.meta = "Current";
+    described.sort((a, b) => (b === current) - (a === current));
+  }
   const uuid = await chooseFrom({ title: `Choose ${LABELS[type]}`, choices: described, classes: [actor.system.gamesystem ?? "vampire"] });
   if (uuid) await applyChoice(actor, type, uuid);
 }
@@ -88,9 +131,9 @@ const open = (actor, type, choices) =>
 
 export function onRenderActorSheet(app, element) {
   const actor = app.document;
-  if (!app.isEditable || !(element instanceof HTMLElement)) return;
+  if (!(element instanceof HTMLElement)) return;
 
-  if (!wired.has(element)) {
+  if (app.isEditable && !wired.has(element)) {
     wired.add(element);
     // Capture phase, so this runs before the sheet's own handler creates a blank item.
     element.addEventListener("click", (event) => {
@@ -111,14 +154,21 @@ export function onRenderActorSheet(app, element) {
     }, { capture: true });
   }
 
-  if (actor.system.locked) return;
   for (const edit of element.querySelectorAll('.edit-data-item[data-action="itemEdit"]')) {
-    const type = actor.items.get(edit.dataset.itemId)?.type;
-    if (!Object.hasOwn(LABELS, type ?? "") || edit.parentElement.querySelector(".foundry-mcp-change")) continue;
+    const item = actor.items.get(edit.dataset.itemId);
+    const type = item?.type;
+    if (!Object.hasOwn(LABELS, type ?? "")) continue;
+    showRules(app, item, edit);
+    if (!app.isEditable || actor.system.locked || edit.parentElement.querySelector(".foundry-mcp-change")) continue;
     const change = document.createElement("a");
     change.className = "edit-data-item foundry-mcp-change";
     change.title = `Change ${LABELS[type]}`;
     change.innerHTML = '<i class="fa-solid fa-right-left"></i>';
+    // The system pins its pen 3px and its remove cross 23px from the right edge, so sit left of both.
+    const right = edit.parentElement.querySelector(".remove-data-item") ? 43 : 23;
+    change.style.right = `${right}px`;
+    const name = edit.parentElement.querySelector(".data-item");
+    if (name) name.style.maxWidth = `calc(100% - ${2 * right + 40}px)`;
     change.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
