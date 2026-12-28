@@ -4,7 +4,7 @@
  */
 import { chooseFrom } from "./choose.js";
 import { savedDisciplines } from "./disciplines.js";
-import { allItems } from "./library.js";
+import { allItems, readable } from "./library.js";
 
 const ACTOR_TYPES = ["vampire", "ghoul"];
 /** Rituals have no dots of their own: Blood Sorcery sets the highest level you can learn. */
@@ -47,7 +47,7 @@ export async function listPowers(actor, key, cap = levelCap(actor, key)) {
       label: power.name,
       level,
       meta: [`Level ${level}`, cost ? `${cost} Rouse Check${cost > 1 ? "s" : ""}` : "Free", source?.page && `${source.book} p. ${source.page}`].filter(Boolean).join(" · "),
-      html: description,
+      html: readable(description),
       locked: needs.length ? `Needs ${needs.join(", ")}` : null
     });
   }

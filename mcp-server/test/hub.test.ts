@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "vitest";
+import { WebSocket } from "ws";
 import { Bridge } from "../src/bridge.js";
 import { isAllowedOrigin, type Hub } from "../src/hub.js";
 import { TOKEN, closeCode, fakeWorld, newHub, until } from "./helpers.js";
@@ -117,4 +118,32 @@ test("hub reports idle once everyone leaves", async () => {
   expect(idle).toBe(false);
   b.close();
   await until(() => idle);
+});
+
+test("a bare null does not bring the hub down", async () => {
+  const hub = await newHub();
+  const code = await new Promise((resolve) => { const s = new WebSocket(`ws://127.0.0.1:${hub.port}`); s.on("open", () => s.send("null")); s.on("close", resolve); });
+  expect(code).toBe(1003);
+  expect(await closeCode(hub.port, { t: "hello", role: "session", token: "bad" })).toBe(4401);
+  await hub.close();
+});
+
+test("a session stays with the server it first reached, even when another has a world with the same id", async () => {
+  const hub = await newHub();
+  const from = (origin: string) => class extends WebSocket { constructor(url: string) { super(url, { headers: { Origin: origin } }); } };
+  const hits: string[] = [];
+  const forge = fakeWorld(hub.port, "vtm", () => hits.push("forge"), { WebSocketImpl: from("https://x.forge-vtt.com") });
+  await until(() => forge.states.includes("connected"));
+  const bridge = new Bridge({ port: hub.port, token: TOKEN, world: "vtm", spawnHub: () => {} });
+  await bridge.request("doc.get", {}, { write: true });
+  const local = fakeWorld(hub.port, "vtm", () => hits.push("local"), { WebSocketImpl: from("http://localhost:30000") });
+  await until(() => local.states.includes("disconnected"));
+  await bridge.request("doc.get", {}, { write: true });
+  forge.client.stop();
+  await until(() => local.states.includes("connected"));
+  await expect(bridge.request("doc.delete", {}, { write: true })).rejects.toThrow("now connected from http://localhost:30000");
+  expect(hits).toEqual(["forge", "forge"]);
+  local.client.stop();
+  bridge.close();
+  await hub.close();
 });

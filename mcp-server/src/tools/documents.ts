@@ -12,6 +12,9 @@ const anyType = z.enum([
   "ActiveEffect", "JournalEntryPage", "JournalEntryCategory", "TableResult", "Token", "Note", "Tile", "Drawing", "AmbientLight", "AmbientSound",
 ]);
 const record = z.record(z.string(), z.unknown());
+/** Documents a change touches: itself, plus any embedded ones it carries. */
+const EMBEDDED_LISTS = ["items", "effects", "pages", "tokens", "notes", "tiles", "drawings", "lights", "sounds", "walls", "templates", "regions", "results", "categories"];
+const embeddedIn = (changes: Record<string, unknown>) => EMBEDDED_LISTS.reduce((n, key) => n + (Array.isArray(changes[key]) ? (changes[key] as unknown[]).length : 0), 0);
 const uuids = z.array(z.string().min(1)).min(1).max(200);
 
 export interface StoredDocument {
@@ -77,9 +80,10 @@ export function registerDocumentTools(server: McpServer, bridge: Bridge, options
         const action = { op: "update", updates };
         const targets = [...new Set(updates.map((u) => u.uuid))];
         const before = await read(targets, true);
-        if (targets.length > BULK_UPDATE_LIMIT) {
+        const touched = targets.length + updates.reduce((n, u) => n + embeddedIn(u.changes), 0);
+        if (touched > BULK_UPDATE_LIMIT) {
           if (!confirmationToken) {
-            return { confirmationRequired: true, message: `This changes ${targets.length} documents. Nothing has been changed yet.`, documents: before.documents.map(brief), confirmationToken: confirmations.issue(action) };
+            return { confirmationRequired: true, message: `This changes ${touched} documents. Nothing has been changed yet.`, documents: before.documents.map(brief), confirmationToken: confirmations.issue(action) };
           }
           confirmations.consume(confirmationToken, action);
         }

@@ -17,7 +17,7 @@ beforeEach(() => {
 
 test("a new clan shows its Disciplines and never touches dots", async () => {
   await onClanAdded(clan("t", ["auspex", "celerity", "presence", "not-in-this-world"]), {}, "me");
-  expect(updates).toEqual([{ "system.disciplines.auspex.visible": true, "system.disciplines.celerity.visible": true }]);
+  expect(updates).toEqual([{ "system.disciplines.auspex.visible": true, "system.disciplines.celerity.visible": true, "system.disciplines.presence.visible": true }]);
 });
 
 test("changing clan hides only unused Disciplines the new clan lacks", async () => {

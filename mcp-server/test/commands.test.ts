@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 // @ts-ignore plain JS module shipped to Foundry
 import { commands, findMismatches, runCommand } from "../../foundry-mcp/scripts/commands.js";
 
@@ -77,4 +77,25 @@ test("refuses users, unknown commands and non-GMs", async () => {
 test("mismatch detection", () => {
   expect(findMismatches({ a: 1, b: { c: [1, { d: 2 }] } }, { a: 1, b: { c: [1, { d: 2, e: 3 }] }, z: 9 })).toEqual([]);
   expect(findMismatches({ a: 1, b: { c: [1] }, n: null }, { a: "1", b: { c: [1, 2] } })).toEqual(["a", "b.c"]);
+});
+
+test("two creates into one new folder share it", async () => {
+  await Promise.all(["A", "B"].map((name) => commands["doc.create"]({ type: "Actor", folder: "NPCs", documents: [{ name, type: "spc" }] })));
+  expect(folders.map((f) => f.name)).toEqual(["NPCs"]);
+});
+
+test("a delete that Foundry stopped is reported as failed", async () => {
+  g.fromUuid = async () => ({ documentName: "Actor", uuid: "Actor.a", delete: async () => undefined });
+  expect((await commands["doc.delete"]({ uuids: ["Actor.a"] })).results[0]).toMatchObject({ ok: false });
+});
+
+test("never writes script code", async () => {
+  const create = (type: string, data: object) => commands["doc.create"]({ type, documents: [data] });
+  await expect(create("Macro", { name: "m", type: "script", command: "x" })).rejects.toThrow("Script macros");
+  await expect(create("Scene", { name: "s", regions: [{ behaviors: [{ type: "executeScript" }] }] })).rejects.toThrow("Script macros");
+  const update = vi.fn();
+  g.fromUuid = async () => ({ documentName: "Macro", uuid: "Macro.a", type: "script", update, toObject: () => ({}) });
+  expect((await commands["doc.update"]({ updates: [{ uuid: "Macro.a", changes: { command: "x" } }] })).results[0].ok).toBe(false);
+  expect((await commands["doc.update"]({ updates: [{ uuid: "Macro.a", changes: { name: "x" } }] })).results[0].ok).toBe(true);
+  expect(update).toHaveBeenCalledTimes(1);
 });

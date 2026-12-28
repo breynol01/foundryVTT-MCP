@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 // @ts-ignore plain JS module shipped to Foundry
-import { barred, choosePredatorGains } from "../../foundry-mcp/scripts/predator.js";
+import { barred, choosePredatorGains, onPredatorCreating, onPredatorRemoved } from "../../foundry-mcp/scripts/predator.js";
 
 const g = globalThis as any;
 let actor: any;
@@ -34,11 +34,13 @@ beforeEach(() => {
   const view = () => Object.assign([...items], { get: (id: string) => items.find((i) => i.id === id) });
   actor = {
     type: "vampire",
+    documentName: "Actor",
+    name: "Ada",
     system: { gamesystem: "vampire" },
-    _source: { system: { humanity: { value: 7 }, blood: { potency: 0 }, disciplines: { potence: { visible: true, value: 2 } }, skills: { brawl: { value: 1, bonuses: [{ source: "Mine" }] } } } },
+    _source: { system: { humanity: { value: 7 }, blood: { potency: 0 }, disciplines: { potence: { visible: true, value: 2 } }, skills: { brawl: { value: 1, bonuses: [{ source: "Mine" }] }, occult: { value: 1 } } } },
     get items() { return view(); },
     createEmbeddedDocuments: async (_t: string, data: any[], options: any) => {
-      expect(options).toEqual({ keepId: true });
+      expect(options).toMatchObject({ keepId: true });
       items.push(...structuredClone(data).map((d) => ({ ...d, id: d._id })));
     },
     deleteEmbeddedDocuments: async (_t: string, gone: string[]) => { items = items.filter((i) => !gone.includes(i.id)); },
@@ -49,7 +51,10 @@ beforeEach(() => {
   g.game = {
     items: Object.assign([feature("Contacts", "background"), feature("Fame", "background"), feature("Herd", "background")], { fromCompendium: (d: any) => structuredClone({ name: d.name, type: d.type, system: d.system, flags: d.flags }) }),
     packs: [],
+    user: { id: "me" },
+    system: { id: "wod5e" },
   };
+  g.ui = { notifications: { info: () => {} } };
   g.foundry = {
     utils: { randomID: () => `id${++ids}` },
     applications: { api: { DialogV2: { wait: async (d: any) => {
@@ -125,4 +130,54 @@ test("says who may not take a type", () => {
   expect(barred(actor, hunter)).toBe("Not with Blood Potency 3 or more");
   actor.items[0].name = "Ventrue";
   expect(barred(actor, hunter)).toBe("Not for Ventrue");
+});
+
+test("a specialty in a Skill the character lacks becomes a dot in that Skill, and is taken back as one", async () => {
+  system().skills.occult.value = 0;
+  act = (form) => { pick(form, "group-0", 1); expect(form.textContent).toContain("you gain one instead"); return "add"; };
+  await choosePredatorGains(actor, hunter);
+  expect(system().skills.occult).toEqual({ value: 1 });
+  act = () => "add";
+  await choosePredatorGains(actor, hunter);
+  expect(system().skills.occult).toEqual({ value: 1 });
+  await choosePredatorGains(actor, other);
+  expect(system().skills.occult).toEqual({ value: 0 });
+});
+
+test("an advantage picked again keeps what was changed on it", async () => {
+  await choosePredatorGains(actor, hunter);
+  const contacts = actor.items.find((i: any) => i.name === "Contacts");
+  contacts.system.points = 5;
+  await choosePredatorGains(actor, hunter);
+  expect(shown.textContent).toContain("Contacts •••••");
+  expect(features()).toEqual(["Contacts 5", "Fame 1", "Herd 2"]);
+});
+
+test("Blood Potency never goes below 0", async () => {
+  await choosePredatorGains(actor, hunter);
+  system().blood.potency = 0;
+  await choosePredatorGains(actor, other);
+  expect(system().blood.potency).toBe(0);
+});
+
+test("removing the type, as dragging another one on does, takes its gains back once", async () => {
+  const before = structuredClone(system());
+  await choosePredatorGains(actor, hunter);
+  const held = actor.items.find((i: any) => i.type === "predatorType");
+  await actor.deleteEmbeddedDocuments("Item", [held.id]);
+  await onPredatorRemoved({ ...held, parent: actor }, {}, "someone else");
+  await onPredatorRemoved({ ...held, parent: actor }, { foundryMcpPredator: true }, "me");
+  expect(features()).toHaveLength(3);
+  await onPredatorRemoved({ ...held, parent: actor }, {}, "me");
+  expect(features()).toEqual([]);
+  expect(system()).toEqual(before);
+});
+
+test("a type copied from another character drops that character's record", () => {
+  const updateSource = vi.fn();
+  const copied = { type: "predatorType", flags: { "foundry-mcp": { gained: { humanity: -1 } } }, updateSource };
+  onPredatorCreating(copied, {}, { foundryMcpPredator: true });
+  expect(updateSource).not.toHaveBeenCalled();
+  onPredatorCreating(copied, {}, {});
+  expect(updateSource).toHaveBeenCalledWith({ "flags.foundry-mcp.-=gained": null });
 });

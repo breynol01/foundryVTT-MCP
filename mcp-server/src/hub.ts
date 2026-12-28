@@ -3,7 +3,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { HUB_VERSION } from "./config.js";
 
 /** Close codes the peers act on. */
-export const CLOSE = { UNAUTHORIZED: 4401, REPLACED: 4409, SHUTDOWN: 4410 } as const;
+export const CLOSE = { UNAUTHORIZED: 4401, REPLACED: 4409, SHUTDOWN: 4410, WORLD_IN_USE: 4411 } as const;
 
 export interface WorldIdentity {
   id: string;
@@ -64,7 +64,7 @@ function sameToken(a: unknown, b: string): boolean {
 export function startHub(options: HubOptions): Promise<Hub> {
   const { token, allowedOrigins = [], idleMs = 30 * 60_000, helloTimeoutMs = 5_000, pingMs = 30_000 } = options;
   const log = options.log ?? (() => {});
-  const modules = new Map<string, { socket: WebSocket; world: WorldIdentity }>();
+  const modules = new Map<string, { socket: WebSocket; world: WorldIdentity; origin: string }>();
   const pending = new Map<string, Pending>();
   const alive = new WeakSet<WebSocket>();
   let seq = 0;
@@ -134,6 +134,11 @@ export function startHub(options: HubOptions): Promise<Hub> {
       fail("WORLD_NOT_CONNECTED", `World "${world}" is not connected. Connected worlds: ${open}.`);
       return;
     }
+    // Two servers can hold a world with the same id. A session stays with the one it first reached.
+    if (typeof msg.origin === "string" && msg.origin !== target.origin) {
+      fail("WORLD_MOVED", `World "${world}" is now connected from ${target.origin || "another program"}, not ${msg.origin}. Nothing was sent. If that is intended, restart this MCP session.`);
+      return;
+    }
     const id = String(++seq);
     pending.set(id, { session: socket, clientId, module: target.socket });
     send(target.socket, { t: "req", id, cmd: msg.cmd, args: msg.args ?? {} });
@@ -141,7 +146,8 @@ export function startHub(options: HubOptions): Promise<Hub> {
 
   wss.on("connection", (socket, req) => {
     clearTimeout(idleTimer);
-    const fromBrowser = Boolean(req.headers.origin);
+    const origin = req.headers.origin ?? "";
+    const fromBrowser = Boolean(origin);
     let role: "module" | "session" | undefined;
     let worldId = "";
     alive.add(socket);
@@ -156,6 +162,10 @@ export function startHub(options: HubOptions): Promise<Hub> {
         msg = JSON.parse(raw.toString());
       } catch {
         socket.close(1003, "invalid JSON");
+        return;
+      }
+      if (!msg || typeof msg !== "object") {
+        socket.close(1003, "not an object");
         return;
       }
 
@@ -175,7 +185,12 @@ export function startHub(options: HubOptions): Promise<Hub> {
           }
           worldId = msg.world.id;
           const previous = modules.get(worldId);
-          modules.set(worldId, { socket, world: msg.world });
+          if (previous && previous.origin !== origin) {
+            log(`refused a second "${worldId}" from ${origin || "a program"}: ${previous.origin} is connected`);
+            socket.close(CLOSE.WORLD_IN_USE, "a world with this id is connected from another address");
+            return;
+          }
+          modules.set(worldId, { socket, world: msg.world, origin });
           previous?.socket.close(CLOSE.REPLACED, "another GM tab took over");
           log(`world connected: ${worldId}`);
         }
@@ -190,7 +205,7 @@ export function startHub(options: HubOptions): Promise<Hub> {
         const p = pending.get(String(msg.id));
         if (!p || p.module !== socket) return;
         pending.delete(String(msg.id));
-        send(p.session, { t: "res", id: p.clientId, ok: msg.ok === true, result: msg.result, error: msg.error });
+        send(p.session, { t: "res", id: p.clientId, ok: msg.ok === true, result: msg.result, error: msg.error, origin });
       }
     });
 

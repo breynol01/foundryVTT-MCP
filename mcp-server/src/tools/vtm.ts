@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { BridgeError, type Bridge } from "../bridge.js";
-import { Confirmations, saveBackup } from "../safety.js";
+import { Confirmations, oneAtATime, saveBackup } from "../safety.js";
 import { buildItem, buildNpc, buildPc, itemSchema, npcShape, pcShape, type Wod5eSchema } from "../wod5e/build.js";
 import { loadGlossary } from "../wod5e/glossary.js";
 import { loadLibrary } from "../wod5e/library.js";
@@ -67,7 +67,9 @@ export function registerVtmTools(server: McpServer, bridge: Bridge, options: { v
     ({ paths, confirmationToken }) =>
       guarded(async () => {
         if (!options.vaultPath) throw new BridgeError("NO_VAULT", "VAULT_PATH is not set for this server.");
-        return syncNotes(bridge, await loadSchema(), options.vaultPath, paths, confirmations, confirmationToken, options.backupDir);
+        const { vaultPath } = options;
+        const schema = await loadSchema();
+        return oneAtATime(() => syncNotes(bridge, schema, vaultPath, paths, confirmations, confirmationToken, options.backupDir));
       }),
   );
 
@@ -78,7 +80,9 @@ export function registerVtmTools(server: McpServer, bridge: Bridge, options: { v
     ({ paths, confirmationToken }) =>
       guarded(async () => {
         if (!options.vaultPath) throw new BridgeError("NO_VAULT", "VAULT_PATH is not set for this server.");
-        return loadLibrary(bridge, await loadSchema(), options.vaultPath, paths, confirmations, confirmationToken, options.backupDir);
+        const { vaultPath } = options;
+        const schema = await loadSchema();
+        return oneAtATime(() => loadLibrary(bridge, schema, vaultPath, paths, confirmations, confirmationToken, options.backupDir));
       }),
   );
 
@@ -90,7 +94,8 @@ export function registerVtmTools(server: McpServer, bridge: Bridge, options: { v
       guarded(async () => {
         if (!options.vaultPath) throw new BridgeError("NO_VAULT", "VAULT_PATH is not set for this server.");
         await loadSchema();
-        return loadGlossary(bridge, options.vaultPath, paths, confirmations, confirmationToken, options.backupDir);
+        const { vaultPath } = options;
+        return oneAtATime(() => loadGlossary(bridge, vaultPath, paths, confirmations, confirmationToken, options.backupDir));
       }),
   );
 }

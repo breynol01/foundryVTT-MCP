@@ -46,6 +46,8 @@ export class Bridge {
   private seq = 0;
   private readonly waiting = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   readonly world?: string;
+  /** Address of the Foundry server the pinned world was first reached at. */
+  private origin?: string;
 
   constructor(private readonly options: BridgeOptions = {}) {
     this.world = options.world || undefined;
@@ -86,7 +88,7 @@ export class Bridge {
         reject(new BridgeError("TIMEOUT", `Foundry did not reply to ${cmd} within ${timeoutMs / 1000}s. If this was a write, check the document before retrying.`));
       }, timeoutMs);
       this.waiting.set(id, { resolve, reject, timer });
-      socket.send(JSON.stringify({ t: "req", id, cmd, args, world }));
+      socket.send(JSON.stringify({ t: "req", id, cmd, args, world, origin: world ? this.origin : undefined }));
     });
   }
 
@@ -150,6 +152,7 @@ export class Bridge {
       if (msg.t !== "res" || !waiter) return;
       this.waiting.delete(String(msg.id));
       clearTimeout(waiter.timer);
+      if (this.world && typeof msg.origin === "string") this.origin ??= msg.origin;
       if (msg.ok) waiter.resolve(msg.result);
       else waiter.reject(new BridgeError(msg.error?.code ?? "FOUNDRY_ERROR", msg.error?.message ?? "Unknown Foundry error"));
     });

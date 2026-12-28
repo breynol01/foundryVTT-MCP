@@ -4,13 +4,16 @@
  * predator type item, so changing the type or the choices takes the old gains back first.
  */
 import { savedDisciplines } from "./disciplines.js";
-import { allItems } from "./library.js";
+import { allItems, readable } from "./library.js";
 
 const FLAG = "foundry-mcp";
+/** Option on this file's own creates and deletes, so the hooks below leave them alone. */
+const HANDLED = "foundryMcpPredator";
 const dots = (n) => "•".repeat(n);
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const unique = (list) => [...new Set(list)];
 const clanOf = (actor) => actor.items.find((i) => i.type === "clan")?.name ?? "";
+const clamp = (n) => Math.min(10, Math.max(0, n));
 const signed = (n) => (n > 0 ? `+${n}` : `−${-n}`);
 
 export const grantsOf = (item) => item?.flags?.[FLAG]?.grants;
@@ -31,11 +34,13 @@ export function valuesWithout(actor, gained) {
     humanity: source.humanity?.value ?? 7,
     potency: source.blood?.potency ?? 0,
     disciplines: Object.fromEntries(Object.entries(savedDisciplines(actor)).map(([key, d]) => [key, d.value ?? 0])),
+    skills: Object.fromEntries(Object.entries(source.skills ?? {}).map(([key, s]) => [key, s.value ?? 0])),
     bonuses: Object.fromEntries(Object.entries(source.skills ?? {}).map(([key, s]) => [key, [...(s.bonuses ?? [])]]))
   };
   if (!gained) return values;
-  values.humanity -= gained.humanity ?? 0;
-  values.potency -= gained.potency ?? 0;
+  values.humanity = clamp(values.humanity - (gained.humanity ?? 0));
+  values.potency = clamp(values.potency - (gained.potency ?? 0));
+  if (gained.skill) values.skills[gained.skill] = Math.max(0, (values.skills[gained.skill] ?? 0) - 1);
   if (gained.discipline) values.disciplines[gained.discipline] = Math.max(0, (values.disciplines[gained.discipline] ?? 0) - 1);
   const { skill, name } = gained.specialty ?? {};
   const at = (values.bonuses[skill] ?? []).findIndex((b) => b.source === name);
@@ -54,9 +59,9 @@ export async function buildGroups(actor, grants, values) {
       kind: "specialty",
       title: "Specialty",
       options: grants.specialties.map(({ skill, name, ask }) => {
-        const rating = actor._source.system.skills?.[skill]?.value ?? 0;
+        const rating = values.skills[skill] ?? 0;
         const have = !ask && values.bonuses[skill]?.some((b) => same(b.source ?? "", name));
-        return { label: `${skills[skill]?.displayName ?? skill}: ${name}`, meta: rating ? dots(rating) : "no dots in this Skill yet", locked: have ? "You already have it" : null, asks: [ask], value: { skill, name } };
+        return { label: `${skills[skill]?.displayName ?? skill}: ${name}`, meta: rating ? dots(rating) : "you have no dots in this Skill, so you gain one instead (p. 149)", locked: have ? "You already have it" : null, asks: [rating ? ask : null], value: { skill, name } };
       })
     });
   }
@@ -79,7 +84,7 @@ export async function buildGroups(actor, grants, values) {
         label: parts.map((p) => `${p.name ?? p.item} ${dots(p.points)}`).join(" + "),
         locked: missing.length ? `${missing.join(", ")} is not in your compendiums` : null,
         asks: parts.map((p) => p.ask),
-        html: unique(found).filter(Boolean).map((f) => `<p><strong>${f.name}</strong></p>${f.system.description ?? ""}`).join(""),
+        html: unique(found).filter(Boolean).map((f) => `<p><strong>${f.name}</strong></p>${readable(f.system.description)}`).join(""),
         value: parts.map((part, i) => ({ ...part, source: found[i] })),
         kinds: found.map((f) => f?.system.featuretype)
       };
@@ -141,6 +146,37 @@ export const readPicks = (form, groups) => groups.map((group, g) => {
   return { option, notes: group.options[option].asks.map((_, a) => form.querySelector(`[name="note-${g}-${option}-${a}"]`)?.value.trim() ?? "") };
 });
 
+/** The sheet changes that swap one record of gains for another. Marks on `record` whether it put its Discipline on show. */
+function swapGains(actor, gained, record) {
+  const values = valuesWithout(actor, gained);
+  const source = actor._source.system;
+  const before = savedDisciplines(actor);
+  const { discipline, specialty, skill } = record;
+  const changes = {};
+  if (gained?.humanity || record.humanity) changes["system.humanity.value"] = values.humanity + (record.humanity ?? 0);
+  if (gained?.potency || record.potency) changes["system.blood.potency"] = values.potency + (record.potency ?? 0);
+
+  if (discipline) {
+    values.disciplines[discipline] = (values.disciplines[discipline] ?? 0) + 1;
+    record.revealed = !before[discipline]?.visible || (gained?.revealed && gained.discipline === discipline) || false;
+    if (!before[discipline]?.visible) changes[`system.disciplines.${discipline}.visible`] = true;
+  }
+  for (const key of unique([gained?.discipline, discipline].filter(Boolean))) {
+    if ((before[key]?.value ?? 0) !== values.disciplines[key]) changes[`system.disciplines.${key}.value`] = values.disciplines[key];
+  }
+  const old = gained?.discipline;
+  const usesOld = actor.items.some((i) => (i.type === "power" && i.system.discipline === old) || (i.type === "clan" && i.flags?.[FLAG]?.disciplines?.includes(old)));
+  if (old && old !== discipline && gained.revealed && !values.disciplines[old] && !usesOld) changes[`system.disciplines.${old}.visible`] = false;
+
+  if (skill) values.skills[skill] = (values.skills[skill] ?? 0) + 1;
+  for (const key of unique([gained?.skill, skill].filter(Boolean))) {
+    if ((source.skills?.[key]?.value ?? 0) !== values.skills[key]) changes[`system.skills.${key}.value`] = values.skills[key];
+  }
+  if (specialty) (values.bonuses[specialty.skill] ??= []).push({ source: specialty.name, value: 1, paths: [`skills.${specialty.skill}`], displayWhenInactive: true });
+  for (const key of unique([gained?.specialty?.skill, specialty?.skill].filter(Boolean))) changes[`system.skills.${key}.bonuses`] = values.bonuses[key] ?? [];
+  return changes;
+}
+
 /**
  * Saves the type and its gains, and takes back what the previous type gave. New items are made first, so a
  * failure never leaves the character without a type. `picks` null sets the type alone.
@@ -150,57 +186,66 @@ export async function applyPredator(actor, source, groups, picks) {
   const gained = gainedFrom(previous[0]);
   const values = valuesWithout(actor, gained);
   const grants = grantsOf(source) ?? {};
-  const record = { items: [] };
+  const record = { items: [], parts: [] };
   const created = [];
+  // An Advantage picked again stays as it is, with any dots and notes added since.
+  const reusable = (gained?.items ?? []).map((id, i) => ({ id, part: gained.parts?.[i] })).filter(({ id, part }) => part && actor.items.get(id));
 
   if (picks) {
     record.picks = picks;
-    record.humanity = Math.min(10, Math.max(0, values.humanity + (grants.humanity ?? 0))) - values.humanity;
-    record.potency = Math.min(10, values.potency + (grants.bloodPotency ?? 0)) - values.potency;
+    record.humanity = clamp(values.humanity + (grants.humanity ?? 0)) - values.humanity;
+    record.potency = clamp(values.potency + (grants.bloodPotency ?? 0)) - values.potency;
     groups.forEach((group, g) => {
       const pick = picks[g];
       if (!pick) return;
       const { value } = group.options[pick.option];
-      if (group.kind === "specialty") record.specialty = { skill: value.skill, name: pick.notes[0] || value.name };
+      if (group.kind === "specialty") {
+        // A specialty needs the Skill. Without it, the character gains a dot in the Skill instead (Core p. 149).
+        if (values.skills[value.skill]) record.specialty = { skill: value.skill, name: pick.notes[0] || value.name };
+        else record.skill = value.skill;
+      }
       if (group.kind === "discipline") record.discipline = value;
       if (group.kind === "advantage") {
         value.forEach((part, i) => {
-          const data = game.items.fromCompendium(part.source);
-          const name = part.name ?? part.item;
-          const _id = foundry.utils.randomID();
+          const label = part.name ?? part.item;
+          const name = pick.notes[i] ? `${label}: ${pick.notes[i]}` : label;
+          const id = `${source.name} | ${name} | ${part.points}`;
+          const kept = reusable.findIndex((r) => r.part === id);
+          const _id = kept >= 0 ? reusable.splice(kept, 1)[0].id : foundry.utils.randomID();
           record.items.push(_id);
-          created.push({ ...data, _id, name: pick.notes[i] ? `${name}: ${pick.notes[i]}` : name, system: { ...data.system, points: part.points, description: `${data.system?.description ?? ""}<p><em>From your predator type, ${source.name}.</em></p>` } });
+          record.parts.push(id);
+          if (kept >= 0) return;
+          const data = game.items.fromCompendium(part.source);
+          created.push({ ...data, _id, name, system: { ...data.system, points: part.points, description: `${data.system?.description ?? ""}<p><em>From your predator type, ${source.name}.</em></p>` } });
         });
       }
     });
   }
 
-  const before = savedDisciplines(actor);
-  const { discipline, specialty } = record;
-  if (discipline) {
-    values.disciplines[discipline] = (values.disciplines[discipline] ?? 0) + 1;
-    record.revealed = !before[discipline]?.visible || (gained?.revealed && gained.discipline === discipline) || false;
-  }
-  if (specialty) (values.bonuses[specialty.skill] ??= []).push({ source: specialty.name, value: 1, paths: [`skills.${specialty.skill}`], displayWhenInactive: true });
-
-  const changes = {};
-  if (gained?.humanity || record.humanity) changes["system.humanity.value"] = values.humanity + (record.humanity ?? 0);
-  if (gained?.potency || record.potency) changes["system.blood.potency"] = values.potency + (record.potency ?? 0);
-  for (const key of unique([gained?.discipline, discipline].filter(Boolean))) {
-    if ((before[key]?.value ?? 0) !== values.disciplines[key]) changes[`system.disciplines.${key}.value`] = values.disciplines[key];
-  }
-  if (discipline && !before[discipline]?.visible) changes[`system.disciplines.${discipline}.visible`] = true;
-  const old = gained?.discipline;
-  const usesOld = actor.items.some((i) => (i.type === "power" && i.system.discipline === old) || (i.type === "clan" && i.flags?.[FLAG]?.disciplines?.includes(old)));
-  if (old && old !== discipline && gained.revealed && !values.disciplines[old] && !usesOld) changes[`system.disciplines.${old}.visible`] = false;
-  for (const skill of unique([gained?.specialty?.skill, specialty?.skill].filter(Boolean))) changes[`system.skills.${skill}.bonuses`] = values.bonuses[skill] ?? [];
-
+  const changes = swapGains(actor, gained, record);
   const type = game.items.fromCompendium(source);
   if (picks) type.flags = { ...type.flags, [FLAG]: { ...type.flags?.[FLAG], gained: record } };
-  await actor.createEmbeddedDocuments("Item", [{ ...type, _id: foundry.utils.randomID() }, ...created], { keepId: true });
+  await actor.createEmbeddedDocuments("Item", [{ ...type, _id: foundry.utils.randomID() }, ...created], { keepId: true, [HANDLED]: true });
   if (Object.keys(changes).length) await actor.update(changes);
-  const remove = [...previous.map((i) => i.id), ...(gained?.items ?? []).filter((id) => actor.items.get(id))];
+  const remove = [...previous.map((i) => i.id), ...(gained?.items ?? []).filter((id) => !record.items.includes(id) && actor.items.get(id))];
+  if (remove.length) await actor.deleteEmbeddedDocuments("Item", remove, { [HANDLED]: true });
+}
+
+/** A type copied from another character must not bring that character's record of gains. */
+export function onPredatorCreating(item, _data, options) {
+  if (item.type === "predatorType" && gainedFrom(item) && !options[HANDLED]) item.updateSource({ [`flags.${FLAG}.-=gained`]: null });
+}
+
+/** Removing the type, or dragging another onto the sheet (which removes it first), takes back what it gave. */
+export async function onPredatorRemoved(item, options, userId) {
+  const gained = gainedFrom(item);
+  const actor = item.parent;
+  if (userId !== game.user.id || options[HANDLED] || game.system.id !== "wod5e" || item.type !== "predatorType" || !gained || actor?.documentName !== "Actor") return;
+  const changes = swapGains(actor, gained, {});
+  if (Object.keys(changes).length) await actor.update(changes);
+  const remove = (gained.items ?? []).filter((id) => actor.items.get(id));
   if (remove.length) await actor.deleteEmbeddedDocuments("Item", remove);
+  ui.notifications.info(`${actor.name} no longer has what ${item.name} gave.`);
 }
 
 /** The whole conversation after a type is picked. Closing the window changes nothing. */
@@ -215,6 +260,8 @@ export async function choosePredatorGains(actor, source) {
   const again = held?.name === source.name;
   const intro = [];
   if (gained) intro.push(again ? "This replaces your earlier choices for this type." : `This also takes back what ${held.name} gave you.`);
+  const given = (gained?.items ?? []).map((id) => actor.items.get(id)).filter(Boolean).map((i) => `${i.name} ${dots(i.system.points ?? 0)}`.trim());
+  if (given.length) intro.push(`Removed unless you pick them again: ${given.join(", ")}.`);
   const fixed = [];
   if (grants.humanity) fixed.push(`Humanity ${signed(grants.humanity)} (${values.humanity} → ${values.humanity + grants.humanity})`);
   if (grants.bloodPotency) fixed.push(`Blood Potency ${signed(grants.bloodPotency)} (${values.potency} → ${values.potency + grants.bloodPotency})`);
