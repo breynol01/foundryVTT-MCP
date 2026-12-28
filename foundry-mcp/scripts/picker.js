@@ -6,6 +6,7 @@
 import { chooseFrom } from "./choose.js";
 import { allItems } from "./library.js";
 import { onAddPower } from "./powers.js";
+import { addTooltips } from "./tooltips.js";
 import { barred, choosePredatorGains, gainedFrom, grantsOf } from "./predator.js";
 
 const LABELS = { clan: "Clan", predatorType: "Predator Type", resonance: "Resonance" };
@@ -106,6 +107,7 @@ function showRules(app, item, pen) {
       panel.append(review);
     }
     row.after(panel);
+    addTooltips(panel);
   };
   name.addEventListener("click", () => {
     if (!open.delete(item.type)) open.add(item.type);
