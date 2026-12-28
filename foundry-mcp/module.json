@@ -2,7 +2,7 @@
   "id": "foundry-mcp",
   "title": "Foundry MCP",
   "description": "Lets Claude read and edit this world through a local MCP bridge, and imports JSON payloads.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "authors": [
     {
