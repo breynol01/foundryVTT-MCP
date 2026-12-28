@@ -5,6 +5,7 @@ import { readObsidianSchema, readObsidianNotes } from "./tools/readObsidian.js";
 import { createJournalsSchema, buildImportPayload as buildJournalsPayload } from "./tools/createJournals.js";
 import { createActorsSchema, buildImportPayload as buildActorsPayload } from "./tools/createActors.js";
 import { registerWorldTools } from "./tools/world.js";
+import { registerDocumentTools } from "./tools/documents.js";
 import { Bridge } from "./bridge.js";
 
 const VAULT_PATH = process.env.VAULT_PATH || "";
@@ -78,6 +79,7 @@ server.tool(
 
 const bridge = new Bridge({ world: process.env.FOUNDRY_WORLD });
 registerWorldTools(server, bridge);
+registerDocumentTools(server, bridge);
 
 const transport = new StdioServerTransport();
 try {
