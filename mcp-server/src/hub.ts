@@ -74,7 +74,11 @@ export function startHub(options: HubOptions): Promise<Hub> {
     host: "127.0.0.1",
     port: options.port,
     maxPayload: 64 * 1024 * 1024,
-    verifyClient: ({ origin }: { origin?: string }) => !origin || isAllowedOrigin(origin, allowedOrigins),
+    verifyClient: ({ origin }: { origin?: string }) => {
+      const allowed = !origin || isAllowedOrigin(origin, allowedOrigins);
+      if (!allowed) log(`refused origin: ${origin}`);
+      return allowed;
+    },
   });
 
   const send = (socket: WebSocket, msg: unknown) => {
