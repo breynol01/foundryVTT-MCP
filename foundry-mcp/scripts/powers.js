@@ -122,9 +122,20 @@ export function onAddPower(actor, key) {
   return true;
 }
 
+/** WoD5e leaves the last power on show when another Discipline is selected, so it appears under the wrong heading. */
+function clearStalePower(actor, changes) {
+  const key = changes.system?.selectedDiscipline;
+  if (!key || changes.system.selectedDisciplinePower !== undefined) return;
+  const shown = actor.items.find((i) => i.id === actor._source.system.selectedDisciplinePower);
+  if (!shown || shown.system.discipline === key) return;
+  changes.system.selectedDisciplinePower = "";
+  shown.update({ "system.selected": false });
+}
+
 /** Remembers the old dots, because the update hook only sees the new ones. */
 export function onPreUpdateActor(actor, changes, options) {
   if (game.system.id !== "wod5e" || !ACTOR_TYPES.includes(actor.type)) return;
+  clearStalePower(actor, changes);
   const before = {};
   for (const [key, change] of Object.entries(changes.system?.disciplines ?? {})) {
     if (change?.value !== undefined) before[key] = savedDisciplines(actor)[key]?.value ?? 0;
