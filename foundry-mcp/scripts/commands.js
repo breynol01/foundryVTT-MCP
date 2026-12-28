@@ -212,7 +212,7 @@ export const commands = {
     for (const { uuid, changes } of updates) {
       try {
         const doc = await resolve(uuid);
-        await doc.update(changes);
+        await doc.update(changes, { foundryMcpBridge: true });
         const fresh = await resolve(uuid);
         results.push({ ...summary(fresh), ok: true, mismatches: findMismatches(foundry.utils.expandObject(changes), fresh.toObject()) });
       } catch (error) {
