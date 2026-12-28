@@ -41,7 +41,7 @@ const itemBase = { name: z.string().min(1), description: text.default("").descri
 const pool = text.optional().describe("Dice pool such as 'Resolve + Auspex'");
 export const itemSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("power"), ...itemBase, discipline: text, level: z.number().int().min(0).max(5), cost: z.number().int().min(0).default(0).describe("Rouse checks"), dicePool: pool }).strict(),
-  z.object({ type: z.literal("clan"), ...itemBase, bane: text.default("").describe("HTML") }).strict(),
+  z.object({ type: z.literal("clan"), ...itemBase, bane: text.default("").describe("HTML"), disciplines: z.array(text).default([]).describe("Clan Disciplines; the module shows them on a sheet when the clan is chosen") }).strict(),
   z.object({ type: z.literal("predatorType"), ...itemBase, dicePool: pool }).strict(),
   z.object({ type: z.literal("feature"), ...itemBase, featureType: z.enum(["merit", "flaw", "background", "boon"]), points: dots.default(0) }).strict(),
   z.object({ type: z.literal("boon"), ...itemBase, boonType: text.default(""), points: dots.default(0) }).strict(),
@@ -64,7 +64,7 @@ export function buildDicePool(schema: Wod5eSchema, expression: string): Record<s
   );
 }
 
-export function buildItem(schema: Wod5eSchema, item: ItemInput): Record<string, unknown> {
+export function buildItem(schema: Wod5eSchema, item: ItemInput): { name: string; type: string; system: Record<string, unknown>; flags?: Record<string, unknown> } {
   const system: Record<string, unknown> = { description: item.description, source: { book: item.book, page: item.page } };
   if ("dicePool" in item && item.dicePool) system.dicepool = buildDicePool(schema, item.dicePool);
   switch (item.type) {
@@ -90,7 +90,8 @@ export function buildItem(schema: Wod5eSchema, item: ItemInput): Record<string, 
       system.quantity = item.quantity;
       break;
   }
-  return { name: item.name, type: item.type, system };
+  const flags = item.type === "clan" ? { flags: { "foundry-mcp": { disciplines: item.disciplines.map((d) => requireKey(schema, "disciplines", d)) } } } : {};
+  return { name: item.name, type: item.type, system, ...flags };
 }
 
 export const pcShape = {

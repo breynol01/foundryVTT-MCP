@@ -1,4 +1,5 @@
 import { BridgeClient } from "./bridge.js";
+import { onClanAdded, onClanRemoved } from "./clan-disciplines.js";
 import { onRenderActorSheet } from "./picker.js";
 
 const MODULE_ID = "foundry-mcp";
@@ -52,3 +53,6 @@ Hooks.once("ready", restart);
 Hooks.on("renderActorSheetV2", (app, element) => {
   if (game.system.id === "wod5e") onRenderActorSheet(app, element);
 });
+
+Hooks.on("createItem", onClanAdded);
+Hooks.on("deleteItem", onClanRemoved);

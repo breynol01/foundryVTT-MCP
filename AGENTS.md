@@ -83,3 +83,4 @@ To add work: open a GitHub issue in this repo and it will appear in the project 
 - Live check: `FOUNDRY_WORLD=vtm node mcp-server/scripts/smoke-live.mjs` (creates and removes `ZZ Test` documents).
 
 - `foundry-mcp/scripts/picker.js`: on WoD5e sheets, the **+** beside Clan and Predator Type offers the ones in the compendiums and Items tab, and a swap button changes the current one.
+- `foundry-mcp/scripts/clan-disciplines.js`: adding a clan to a vampire shows its Disciplines (from `flags.foundry-mcp.disciplines` on the clan item) at 0 dots; removing it hides the unused ones.

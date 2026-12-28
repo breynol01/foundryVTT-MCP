@@ -63,7 +63,7 @@ export async function loadLibrary(bridge: Bridge, schema: Wod5eSchema, vault: st
         const old = Object.keys((stored.get(uuid)?.data.system as typeof system | undefined)?.dicepool ?? {}).filter((k) => !(k in (system.dicepool ?? {})));
         // Updates merge, so dice the new pool no longer has must be removed by name.
         const dicepool = { ...system.dicepool, ...Object.fromEntries(old.map((k) => [`-=${k}`, null])) };
-        return { uuid, changes: { system: Object.keys(dicepool).length ? { ...system, dicepool } : system } };
+        return { uuid, changes: { system: Object.keys(dicepool).length ? { ...system, dicepool } : system, ...(item.flags ? { flags: item.flags } : {}) } };
       });
       writes.push(...(await bridge.request<{ results: Write[] }>("doc.update", { updates }, { write: true, timeoutMs: 180_000 })).results);
     }
