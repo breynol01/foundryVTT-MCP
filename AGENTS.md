@@ -14,7 +14,7 @@ This repo is a small Node.js proxy for Foundry VTT LLM workflows.
 ### Live bridge
 `mcp-server` sessions → hub (`mcp-server/src/hub.ts`, 127.0.0.1:31416, started on demand, one per machine) ← WebSocket ← `foundry-mcp` module in the GM's browser tab.
 - The module (`foundry-mcp/scripts/commands.js`) runs a fixed command list through Foundry's document API. Never add a script-execution command. Script macros and scene scripts are refused too.
-- Each MCP registry entry pins one world with `FOUNDRY_WORLD`. Unpinned servers can only read. A session also stays with the server address it first reached, so a local copy with the same world id cannot receive its writes. Raise `HUB_VERSION` in `config.ts` when hub behavior changes: newer sessions then replace a running older hub.
+- Servers are registered per project in Claude Code (`claude mcp add-json <name> <json> -s local`): `foundry` (Honkonomicon) and `foundry-vtm`. The mcp-switchboard router is retired. Each entry pins one world with `FOUNDRY_WORLD`. Unpinned servers can only read. A session also stays with the server address it first reached, so a local copy with the same world id cannot receive its writes. Raise `HUB_VERSION` in `config.ts` when hub behavior changes: newer sessions then replace a running older hub.
 - State lives in `~/.config/foundry-mcp/`: `token` (pairing secret), `hub.log`, `backups/<world>/` (copies saved before every update and delete).
 - Deletes, and updates to more than 10 documents, need a confirmation token from a preview call.
 - This repo is public. Never commit text or data derived from rulebooks.

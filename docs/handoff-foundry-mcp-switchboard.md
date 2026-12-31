@@ -1,5 +1,7 @@
 # Handoff: Foundry MCP Server + Switchboard Integration
 
+> Historical. mcp-switchboard was retired 2026-12-31; see `AGENTS.md` for how the servers are registered now.
+
 **Goal:** Wire the Foundry VTT MCP server into the OpenClaw MCP switchboard so that a Claude Code session can read Obsidian Honkonomicon vault notes and create them as journal entries in Foundry on The Forge.
 
 ---
